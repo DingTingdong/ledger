@@ -4,15 +4,22 @@ rules_version = '2';
 // 公司雲端協作帳本（company-ledger-801d1）正式版 Firestore 安全規則
 // ---------------------------------------------------------------------
 // 適用：index.html 內 AUTH_MODE = "firebase"
-// 前提：Firebase Authentication 已啟用「電子郵件/密碼」，並建立公司共用帳號
-//       ledger@company-ledger-801d1.app（若改用其他 email，下方也要一起改）
+// 前提：Firebase Authentication 已啟用「電子郵件/密碼」，並建立兩組帳號：
+//       一般成員共用：ledger@company-ledger-801d1.app
+//       管理員：      admin@company-ledger-801d1.app
+//       （若改用其他 email，下方與 index.html 也要一起改）
 // =====================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isCompany() {
+    function isAdmin() {
       return request.auth != null
-        && request.auth.token.email == 'ledger@company-ledger-801d1.app';
+        && request.auth.token.email == 'admin@company-ledger-801d1.app';
+    }
+
+    function isCompany() {
+      return isAdmin() || (request.auth != null
+        && request.auth.token.email == 'ledger@company-ledger-801d1.app');
     }
 
     function validTx(d) {
@@ -44,19 +51,24 @@ service cloud.firestore {
 
       // 任何已存在的明細都不能被覆寫或改金額；只允許「作廢」標記
       // → 即使兩台裝置同時送出同一張自動攤提單，第二筆在資料庫層就會被拒絕
-      allow update: if isCompany()
+      allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voided', 'voidedBy', 'voidedAt'])
         && request.resource.data.voided == true;
 
       // 手動明細可刪除；自動攤提只能作廢，不可刪除（否則會被重新補扣）
-      allow delete: if isCompany() && resource.data.isAutoAmortization != true;
+      // 手動明細：管理員隨時可刪；一般成員只能刪 24 小時內新增的
+      // 自動攤提：任何人都不可刪除（只能由管理員作廢，否則會被重新補扣）
+      allow delete: if resource.data.isAutoAmortization != true
+        && (isAdmin()
+            || (isCompany() && request.time.toMillis() - resource.data.createdAt < 86400000));
     }
 
     // ---------------- 固定攤提規則 ----------------
+    // 所有成員可讀（自動入帳需要），只有管理員可新增 / 暫停 / 刪除
     match /company_amortizations/{ruleId} {
       allow read: if isCompany();
 
-      allow create: if isCompany()
+      allow create: if isAdmin()
         && request.resource.data.id == ruleId
         && ruleId.matches('rule_.*')
         && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
@@ -67,11 +79,11 @@ service cloud.firestore {
         && request.resource.data.active == true;
 
       // 只允許暫停 / 恢復，不允許事後改金額或起始月（要改請刪除後重建，避免歷史期數錯亂）
-      allow update: if isCompany()
+      allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'catchUpFrom', 'updatedBy', 'updatedAt'])
         && request.resource.data.active is bool;
 
-      allow delete: if isCompany();
+      allow delete: if isAdmin();
     }
 
     // 其他集合一律拒絕

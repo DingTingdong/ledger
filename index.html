@@ -107,7 +107,15 @@
         </div>
 
         <div>
-          <label for="login-password" class="block text-xs font-semibold text-[#71717A] mb-1.5">公司通行密碼</label>
+          <span class="block text-xs font-semibold text-[#71717A] mb-1.5">登入身分</span>
+          <div id="login-role" class="grid grid-cols-2 gap-1.5 p-1 bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl">
+            <button type="button" data-role="staff" class="role-btn py-2.5 rounded-lg text-xs font-bold bg-[#18181B] text-white transition-craft">一般成員</button>
+            <button type="button" data-role="admin" class="role-btn py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft">管理員</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[#71717A] mb-1.5">公司通行密碼</label>
           <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司通行密碼"
             class="w-full px-3.5 py-3 text-sm font-medium text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
         </div>
@@ -149,6 +157,7 @@
         class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-[#E5E5E0] hover:bg-zinc-100 active:scale-[0.98] text-xs font-semibold text-[#18181B] flex items-center gap-1.5 transition-craft">
         <span class="w-2 h-2 rounded-full bg-[#15803D]"></span>
         <span id="header-operator-name" class="max-w-[110px] truncate">經手人</span>
+        <span id="header-admin-badge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#18181B] text-white">管理員</span>
         <svg class="w-3.5 h-3.5 text-[#71717A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
       </button>
     </header>
@@ -336,8 +345,13 @@
           </div>
         </div>
 
+        <!-- 非管理員提示 -->
+        <div id="amort-admin-notice" class="hidden bg-white rounded-2xl p-4 border border-[#E5E5E0] text-xs text-[#71717A] leading-relaxed">
+          <strong class="text-[#18181B]">固定攤提規則僅限管理員設定。</strong>每月自動入帳不受影響，任何成員開啟帳本都會照常扣款。如需新增或調整，請聯絡管理員。
+        </div>
+
         <!-- 新增固定攤提表單 -->
-        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0]">
+        <div id="amort-form-card" class="bg-white rounded-2xl p-5 border border-[#E5E5E0]">
           <h2 class="text-base font-bold text-[#18181B] mb-3.5">新增固定攤提規則</h2>
 
           <form id="amort-form" class="space-y-3.5">
@@ -445,6 +459,10 @@
               <span id="settings-auth-mode" class="font-bold text-[#18181B]">-</span>
             </div>
             <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">登入身分</span>
+              <span id="settings-role" class="font-bold text-[#18181B]">-</span>
+            </div>
+            <div class="flex justify-between items-center">
               <span class="text-[#71717A]">當前登入經手人</span>
               <span id="settings-operator" class="font-bold text-[#18181B]">-</span>
             </div>
@@ -528,7 +546,9 @@
     // =========================================================================
     const AUTH_MODE = "firebase";
     const COMPANY_PIN = "8888";                                  // 僅 pin 模式使用
-    const COMPANY_LOGIN_EMAIL = "ledger@company-ledger-801d1.app"; // 僅 firebase 模式使用（需與 Firebase 後台建立的帳號、規則檔一致）
+    const COMPANY_LOGIN_EMAIL = "ledger@company-ledger-801d1.app"; // 一般成員共用帳號（需與 Firebase 後台、規則檔一致）
+    const ADMIN_LOGIN_EMAIL = "admin@company-ledger-801d1.app";    // 管理員帳號（需與 Firebase 後台、規則檔一致）
+    const STAFF_DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;            // 一般成員可刪除自己剛記的明細的時限（須與規則檔一致）
     const COMPANY_NAME = "公司雲端協作帳本";
 
     const firebaseConfig = {
@@ -559,6 +579,8 @@
 
     const state = {
       operatorName: "",
+      isAdmin: false,
+      loginRole: "staff",
       currentYear: new Date().getFullYear(),
       currentMonth: new Date().getMonth() + 1,
       activeTab: "overview",
@@ -901,7 +923,7 @@
     // 登入驗證與登出
     // =========================================================================
     function saveSession(operatorName) {
-      const data = { operatorName };
+      const data = { operatorName, isAdmin: state.isAdmin };
       if (AUTH_MODE === "pin") data.pin = COMPANY_PIN;
       localStorage.setItem(SESSION_KEY, JSON.stringify(data));
     }
@@ -911,10 +933,12 @@
       catch { localStorage.removeItem(SESSION_KEY); return null; }
     }
 
-    function enterApp(operatorName) {
+    function enterApp(operatorName, isAdmin) {
       if (state.inApp) return;
       state.inApp = true;
       state.operatorName = operatorName;
+      state.isAdmin = !!isAdmin;
+      applyRoleUI();
       saveSession(operatorName);
 
       document.getElementById("header-operator-name").textContent = operatorName;
@@ -933,6 +957,7 @@
       stopFirestoreListeners();
       localStorage.removeItem(SESSION_KEY);
       state.inApp = false;
+      state.isAdmin = false;
       if (auth && auth.currentUser) { try { await signOut(auth); } catch (e) { console.error(e); } }
       state.operatorName = "";
       state.allTxDocs = []; state.transactions = []; state.txIdSet = new Set(); state.amortizations = [];
@@ -941,14 +966,40 @@
       document.getElementById("login-screen").classList.remove("hidden");
     }
 
+    function applyRoleUI() {
+      document.getElementById("header-admin-badge").classList.toggle("hidden", !state.isAdmin);
+      document.getElementById("settings-role").textContent = state.isAdmin ? "管理員" : "一般成員";
+      document.getElementById("amort-form-card").classList.toggle("hidden", !state.isAdmin);
+      document.getElementById("amort-admin-notice").classList.toggle("hidden", state.isAdmin);
+    }
+
+    function setLoginRole(role) {
+      state.loginRole = role;
+      document.querySelectorAll(".role-btn").forEach(b => {
+        b.className = b.dataset.role === role
+          ? "role-btn py-2.5 rounded-lg text-xs font-bold bg-[#18181B] text-white transition-craft"
+          : "role-btn py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft";
+      });
+      document.getElementById("login-password-label").textContent = role === "admin" ? "管理員密碼" : "公司通行密碼";
+      document.getElementById("login-password").placeholder = role === "admin" ? "請輸入管理員密碼" : "請輸入公司通行密碼";
+      document.getElementById("login-error").textContent = "";
+    }
+
+    // 一般成員：只能刪除 24 小時內新增的手動明細；管理員：都可以（自動攤提為作廢）
+    function canDeleteTx(tx) {
+      if (state.isAdmin) return true;
+      if (tx.isAutoAmortization) return false;
+      return Date.now() - (Number(tx.createdAt) || 0) < STAFF_DELETE_WINDOW_MS;
+    }
+
     function authErrorMessage(err) {
       switch (err && err.code) {
         case "auth/invalid-credential":
         case "auth/wrong-password":
         case "auth/invalid-login-credentials":
-          return "公司通行密碼錯誤，請重新確認";
+          return state.loginRole === "admin" ? "管理員密碼錯誤，請重新確認" : "公司通行密碼錯誤，請重新確認";
         case "auth/user-not-found":
-          return "Firebase 尚未建立公司共用帳號，請聯絡管理員";
+          return state.loginRole === "admin" ? "Firebase 尚未建立管理員帳號" : "Firebase 尚未建立公司共用帳號，請聯絡管理員";
         case "auth/operation-not-allowed":
           return "Firebase 尚未啟用「電子郵件/密碼」登入方式";
         case "auth/too-many-requests":
@@ -1078,7 +1129,7 @@
         const who = tx.isAutoAmortization && !tx.projected
           ? `經手：系統自動攤提${tx.postedBy ? `（觸發：${escapeHTML(tx.postedBy)}）` : ""}`
           : `經手：${escapeHTML(tx.createdBy || "未知")}`;
-        const delBtn = tx.projected ? "" : `
+        const delBtn = (tx.projected || !canDeleteTx(tx)) ? "" : `
               <button type="button" data-delete-tx="${escapeHTML(tx.id)}" aria-label="刪除明細"
                 class="p-2 -mr-1 text-zinc-400 hover:text-[#B91C1C] rounded-lg transition-craft">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
@@ -1192,7 +1243,7 @@
               <span class="text-[11px] font-semibold text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] px-2.5 py-0.5 rounded-md tabular-nums">
                 ${periodBadge}
               </span>
-              <div class="flex items-center gap-1.5">
+              <div class="flex items-center gap-1.5 ${state.isAdmin ? "" : "hidden"}">
                 <button type="button" data-toggle-amort="${escapeHTML(rule.id)}" data-active="${isActive}"
                   class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#F8F8F6] hover:bg-zinc-200/70 text-[#18181B] border border-[#E5E5E0] transition-craft">
                   ${isActive ? "暫停" : "恢復"}
@@ -1272,24 +1323,33 @@
 
       if (!operator) { errorEl.textContent = "請輸入您的姓名或部門"; return; }
 
+      const wantAdmin = state.loginRole === "admin";
+
       if (AUTH_MODE === "pin") {
         if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
         errorEl.textContent = "";
-        enterApp(operator);
+        enterApp(operator, wantAdmin);
         return;
       }
 
       btn.disabled = true;
       errorEl.textContent = "";
       try {
-        await signInWithEmailAndPassword(auth, COMPANY_LOGIN_EMAIL, pwd);
-        enterApp(operator);
+        const cred = await signInWithEmailAndPassword(auth, wantAdmin ? ADMIN_LOGIN_EMAIL : COMPANY_LOGIN_EMAIL, pwd);
+        state.isAdmin = cred.user.email === ADMIN_LOGIN_EMAIL;
+        saveSession(operator);
+        enterApp(operator, state.isAdmin);
       } catch (err) {
         console.error(err);
         errorEl.textContent = authErrorMessage(err);
       } finally {
         btn.disabled = false;
       }
+    });
+
+    document.getElementById("login-role").addEventListener("click", (e) => {
+      const b = e.target.closest(".role-btn");
+      if (b) setLoginRole(b.dataset.role);
     });
 
     document.getElementById("btn-logout-switch").addEventListener("click", () => {
@@ -1402,6 +1462,7 @@
       const txId = delBtn.dataset.deleteTx;
       const tx = state.transactions.find(t => t.id === txId);
       if (!tx) return;
+      if (!canDeleteTx(tx)) { showToast("超過 24 小時的明細僅限管理員刪除", "error"); return; }
 
       if (tx.isAutoAmortization) {
         showConfirm("作廢自動攤提", "這筆是自動攤提。作廢後會從帳本與統計中移除，且本月不會再自動補扣。確定要作廢嗎？", async () => {
@@ -1430,6 +1491,7 @@
     // 新增固定攤提規則
     document.getElementById("amort-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      if (!state.isAdmin) { showToast("固定攤提規則僅限管理員設定", "error"); return; }
       const title = document.getElementById("amort-title").value.trim();
       const amount = Math.round(parseFloat(document.getElementById("amort-amount").value) * 100) / 100;
       const category = document.getElementById("amort-category").value;
@@ -1482,6 +1544,7 @@
 
     // 暫停 / 恢復 / 刪除規則
     document.getElementById("amort-list").addEventListener("click", async (e) => {
+      if (!state.isAdmin) return;
       const toggleBtn = e.target.closest("[data-toggle-amort]");
       if (toggleBtn) {
         const ruleId = toggleBtn.dataset.toggleAmort;
@@ -1547,12 +1610,13 @@
     const savedSession = readSession();
     if (AUTH_MODE === "pin") {
       if (savedSession && savedSession.operatorName && savedSession.pin === String(COMPANY_PIN)) {
-        enterApp(savedSession.operatorName);
+        enterApp(savedSession.operatorName, !!savedSession.isAdmin);
       }
     } else {
       onAuthStateChanged(auth, (user) => {
         const s = readSession();
-        if (user && s && s.operatorName) enterApp(s.operatorName);
+        // 角色以 Firebase 登入帳號為準，不採信本機紀錄
+        if (user && s && s.operatorName) enterApp(s.operatorName, user.email === ADMIN_LOGIN_EMAIL);
         else if (!user && state.inApp) logoutApp();
       });
     }
