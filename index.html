@@ -110,11 +110,11 @@
           <span class="block text-xs font-semibold text-[#71717A] mb-1.5">登入身分</span>
           <div id="login-role" class="grid grid-cols-2 gap-1.5 p-1 bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl">
             <button type="button" data-role="staff" class="role-btn py-2.5 rounded-lg text-xs font-bold bg-[#18181B] text-white transition-craft">一般成員</button>
-            <button type="button" data-role="admin" class="role-btn py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft">管理員</button>
+            <button type="button" data-role="admin" class="role-btn py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft">管理員（Google）</button>
           </div>
         </div>
 
-        <div>
+        <div id="login-password-wrap">
           <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[#71717A] mb-1.5">公司通行密碼</label>
           <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司通行密碼"
             class="w-full px-3.5 py-3 text-sm font-medium text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
@@ -123,7 +123,7 @@
         <p id="login-error" class="text-xs font-medium text-[#B91C1C] min-h-[16px]"></p>
 
         <button type="submit" id="btn-login" class="w-full py-3.5 bg-[#18181B] disabled:opacity-60 hover:bg-zinc-800 active:scale-[0.98] text-white text-sm font-bold rounded-xl transition-craft flex items-center justify-center gap-2">
-          <span>進入公司帳本</span>
+          <span id="btn-login-text">進入公司帳本</span>
           <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
         </button>
       </form>
@@ -519,6 +519,7 @@
       getFirestore,
       collection,
       doc,
+      getDoc,
       getDocs,
       setDoc,
       updateDoc,
@@ -531,6 +532,8 @@
     import {
       getAuth,
       signInWithEmailAndPassword,
+      signInWithPopup,
+      GoogleAuthProvider,
       signOut,
       onAuthStateChanged
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -547,7 +550,8 @@
     const AUTH_MODE = "firebase";
     const COMPANY_PIN = "8888";                                  // 僅 pin 模式使用
     const COMPANY_LOGIN_EMAIL = "ledger@company-ledger-801d1.app"; // 一般成員共用帳號（需與 Firebase 後台、規則檔一致）
-    const ADMIN_LOGIN_EMAIL = "admin@company-ledger-801d1.app";    // 管理員帳號（需與 Firebase 後台、規則檔一致）
+    // 管理員：以 Google 帳號登入。管理員名單只寫在 Firestore 規則裡（不寫在這份公開程式碼中），
+    // 網頁透過讀取 admin_probe 集合來判斷目前登入者是否為管理員。
     const STAFF_DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;            // 一般成員可刪除自己剛記的明細的時限（須與規則檔一致）
     const COMPANY_NAME = "公司雲端協作帳本";
 
@@ -596,6 +600,7 @@
       amortLoaded: false,
       txFromServer: false,
       amortFromServer: false,
+      loggingIn: false,
       unsubTx: null,
       unsubAmort: null,
       inApp: false
@@ -980,8 +985,14 @@
           ? "role-btn py-2.5 rounded-lg text-xs font-bold bg-[#18181B] text-white transition-craft"
           : "role-btn py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft";
       });
-      document.getElementById("login-password-label").textContent = role === "admin" ? "管理員密碼" : "公司通行密碼";
-      document.getElementById("login-password").placeholder = role === "admin" ? "請輸入管理員密碼" : "請輸入公司通行密碼";
+      const isAdminRole = role === "admin" && AUTH_MODE === "firebase";
+      const pwdInput = document.getElementById("login-password");
+      document.getElementById("login-password-wrap").classList.toggle("hidden", isAdminRole);
+      pwdInput.required = !isAdminRole;
+      const opInput = document.getElementById("login-operator");
+      opInput.required = !isAdminRole;
+      opInput.placeholder = isAdminRole ? "留空則使用 Google 帳號名稱" : "例如：王小明 / 會計部";
+      document.getElementById("btn-login-text").textContent = isAdminRole ? "使用 Google 登入" : "進入公司帳本";
       document.getElementById("login-error").textContent = "";
     }
 
@@ -990,6 +1001,17 @@
       if (state.isAdmin) return true;
       if (tx.isAutoAmortization) return false;
       return Date.now() - (Number(tx.createdAt) || 0) < STAFF_DELETE_WINDOW_MS;
+    }
+
+    // 讀得到 admin_probe 代表規則認定此帳號為管理員；被拒絕則為一般成員
+    async function probeIsAdmin() {
+      try {
+        await getDoc(doc(db, "admin_probe", "check"));
+        return true;
+      } catch (err) {
+        if (err && err.code === "permission-denied") return false;
+        throw err;
+      }
     }
 
     function authErrorMessage(err) {
@@ -1004,6 +1026,15 @@
           return "Firebase 尚未啟用「電子郵件/密碼」登入方式";
         case "auth/too-many-requests":
           return "嘗試次數過多，請稍後再試";
+        case "auth/popup-closed-by-user":
+        case "auth/cancelled-popup-request":
+          return "已取消 Google 登入";
+        case "auth/popup-blocked":
+          return "瀏覽器擋住了登入視窗，請允許此網站開啟彈出視窗後再試";
+        case "auth/unauthorized-domain":
+          return "此網域尚未加入 Firebase 授權網域，請聯絡管理員";
+        case "not-admin":
+          return "這個 Google 帳號不是管理員，請改用一般成員登入";
         case "auth/network-request-failed":
           return "網路連線失敗，請確認網路";
         default:
@@ -1321,9 +1352,8 @@
       const errorEl = document.getElementById("login-error");
       const btn = document.getElementById("btn-login");
 
-      if (!operator) { errorEl.textContent = "請輸入您的姓名或部門"; return; }
-
       const wantAdmin = state.loginRole === "admin";
+      if (!operator && !(wantAdmin && AUTH_MODE === "firebase")) { errorEl.textContent = "請輸入您的姓名或部門"; return; }
 
       if (AUTH_MODE === "pin") {
         if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
@@ -1335,14 +1365,29 @@
       btn.disabled = true;
       errorEl.textContent = "";
       try {
-        const cred = await signInWithEmailAndPassword(auth, wantAdmin ? ADMIN_LOGIN_EMAIL : COMPANY_LOGIN_EMAIL, pwd);
-        state.isAdmin = cred.user.email === ADMIN_LOGIN_EMAIL;
-        saveSession(operator);
-        enterApp(operator, state.isAdmin);
+        state.loggingIn = true;
+        if (wantAdmin) {
+          const cred = await signInWithPopup(auth, new GoogleAuthProvider());
+          const isAdmin = await probeIsAdmin();
+          if (!isAdmin) {
+            await signOut(auth);
+            throw { code: "not-admin" };
+          }
+          const name = operator || cred.user.displayName || "管理員";
+          state.isAdmin = true;
+          saveSession(name);
+          enterApp(name, true);
+        } else {
+          await signInWithEmailAndPassword(auth, COMPANY_LOGIN_EMAIL, pwd);
+          state.isAdmin = false;
+          saveSession(operator);
+          enterApp(operator, false);
+        }
       } catch (err) {
         console.error(err);
         errorEl.textContent = authErrorMessage(err);
       } finally {
+        state.loggingIn = false;
         btn.disabled = false;
       }
     });
@@ -1613,11 +1658,18 @@
         enterApp(savedSession.operatorName, !!savedSession.isAdmin);
       }
     } else {
-      onAuthStateChanged(auth, (user) => {
+      onAuthStateChanged(auth, async (user) => {
+        if (state.loggingIn) return; // 登入流程自己會處理
+        if (!user) { if (state.inApp) logoutApp(); return; }
+        if (state.inApp) return;
+        // 重新開啟網頁：角色由資料庫規則判斷，不採信本機紀錄
+        let isAdmin = false;
+        try { isAdmin = await probeIsAdmin(); } catch (e) { console.error(e); }
         const s = readSession();
-        // 角色以 Firebase 登入帳號為準，不採信本機紀錄
-        if (user && s && s.operatorName) enterApp(s.operatorName, user.email === ADMIN_LOGIN_EMAIL);
-        else if (!user && state.inApp) logoutApp();
+        const isGoogle = user.providerData.some(p => p.providerId === "google.com");
+        if (isGoogle && !isAdmin) { await signOut(auth); return; }
+        const name = (s && s.operatorName) || (isGoogle ? (user.displayName || "管理員") : "");
+        if (name) enterApp(name, isAdmin);
       });
     }
   </script>
