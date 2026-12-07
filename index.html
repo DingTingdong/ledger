@@ -10,6 +10,8 @@
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preload" as="image" href="icons/mascot-happy.webp" />
+  <link rel="preload" as="image" href="icons/mascot-sad.webp" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="公司帳本" />
@@ -270,6 +272,8 @@
             <span id="month-badge" class="text-xs font-medium text-[var(--muted)]">當月統計</span>
           </div>
 
+          <div class="flex items-end gap-3">
+          <div class="flex-1 min-w-0">
           <div class="space-y-1.5">
             <div class="flex items-baseline justify-between">
               <span class="text-sm text-[var(--muted)]">收入</span>
@@ -284,6 +288,11 @@
           <div class="flex items-baseline justify-between mt-3 pt-3 border-t border-[var(--ink)]">
             <span class="text-sm font-bold text-[var(--ink)]">結餘</span>
             <span id="summary-balance" class="num ledger-total text-3xl font-bold text-[var(--ink)]">$0</span>
+          </div>
+          </div>
+          <!-- 奶蛙：盈餘開心、沒盈餘煩惱；本月沒有任何帳時不顯示 -->
+          <img id="mascot" src="icons/mascot-happy.webp" alt="" width="104" height="132"
+            class="hidden w-[96px] h-[122px] sm:w-[104px] sm:h-[132px] object-contain object-bottom shrink-0 -mb-1 select-none pointer-events-none" />
           </div>
 
           <!-- 固定攤提佔比進度條 -->
@@ -371,9 +380,10 @@
             <!-- 常用公司分類快選標籤 -->
             <div>
               <label class="block text-xs font-semibold text-[var(--muted)] mb-2">會計分類</label>
-              <div id="category-pills" class="flex flex-wrap gap-2">
+              <div id="category-pills" class="flex flex-wrap gap-2" role="radiogroup" aria-label="會計分類">
                 <!-- 動態渲染分類標籤 -->
               </div>
+              <p id="category-hint" class="text-xs text-[var(--muted)] mt-2 min-h-[18px]"></p>
             </div>
 
             <!-- 日期與備註 -->
@@ -384,8 +394,8 @@
                   class="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="tx-note" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">摘要 / 備註說明</label>
-                <input type="text" id="tx-note" required placeholder="例如：王小明 12 月學費、蔬菜採購"
+                <label for="tx-note" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">摘要（可不填）</label>
+                <input type="text" id="tx-note" maxlength="200" placeholder="例如：王小明 12 月學費"
                   class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
@@ -409,9 +419,9 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
           </div>
           <div>
-            <h3 class="text-xs font-bold text-[var(--ink)]">固定支出每月自動記帳</h3>
+            <h3 class="text-sm font-bold text-[var(--ink)]">大筆支出分月攤、固定支出自動記</h3>
             <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">
-              房租、軟體訂閱、設備分期這類每月固定的支出，設定一次就好。每個月第一位打開帳本的人會讓它自動記上，幾個人同時打開也只會記一筆。
+              工程款、年終獎金、大型家電汰換這類一次付出的大錢，可以分成幾個月平均記，每個月的帳才不會忽高忽低。房租這種每月固定的支出也可以設在這裡，每月自動記上。
             </p>
           </div>
         </div>
@@ -428,13 +438,13 @@
           <form id="amort-form" class="space-y-3.5">
             <div>
               <label for="amort-title" class="block text-xs font-semibold text-[var(--muted)] mb-1">攤提項目名稱</label>
-              <input type="text" id="amort-title" required placeholder="例如：房租、薪資、設備分期"
+              <input type="text" id="amort-title" required placeholder="例如：教室冷氣汰換、2026 年終獎金"
                 class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
             </div>
 
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label for="amort-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月扣款金額 ($)</label>
+                <label for="amort-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月金額 ($)</label>
                 <input type="number" id="amort-amount" inputmode="decimal" min="1" required placeholder="15000"
                   class="w-full px-3.5 py-2.5 text-base sm:text-sm font-bold text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
@@ -458,14 +468,14 @@
                   class="w-full px-3 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="amort-months" class="block text-xs font-semibold text-[var(--muted)] mb-1">總期數 (0=永久)</label>
+                <label for="amort-months" class="block text-xs font-semibold text-[var(--muted)] mb-1">總期數</label>
                 <input type="number" id="amort-months" min="0" max="360" value="0" required
                   class="w-full px-3 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
 
             <p class="text-xs text-[var(--muted)]">
-              註：總期數填寫 <strong class="text-[var(--ink)]">0</strong> 代表永久固定支出；填寫如 <strong class="text-[var(--ink)]">12</strong> 則自動計算已扣期數，期滿自動停止。
+              每月金額填「總金額 ÷ 期數」。例如 12 萬的冷氣分 12 期，就填每月 10,000、總期數 12，期滿自動停止。房租這類沒有結束日的填 <strong class="text-[var(--ink)]">0</strong>。
             </p>
 
             <button type="submit" id="btn-submit-amort" class="w-full min-h-[44px] py-3 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-bold text-xs rounded-xl transition-craft flex items-center justify-center gap-1.5">
@@ -667,9 +677,22 @@
     // 會計分類定義與全域狀態
     // =========================================================================
     const CATEGORIES = {
-      expense: ["食材", "薪資", "雜項"],
+      expense: ["食材", "薪資", "房租", "日用品", "雜項"],
       income: ["學費", "補助"]
     };
+
+    // 每個分類下方的說明，讓記帳的人一看就知道該選哪個
+    const CATEGORY_HINTS = {
+      "食材": "買菜、肉品、米、調味料、飲料",
+      "薪資": "員工薪水、鐘點費、獎金",
+      "房租": "租金、押金",
+      "日用品": "膠帶、衛生紙、擦手巾、漂白水、醫藥箱補充、電池",
+      "雜項": "以上都不是的支出，請在摘要寫清楚買了什麼",
+      "學費": "學生繳交的學費、報名費",
+      "補助": "政府或單位發放的補助款"
+    };
+    // 固定攤提：一次付出的大筆金額分月攤，或每月固定的房租
+    const AMORT_CATEGORIES = ["房租", "工程", "年終獎金", "設備汰換", "雜項"];
 
     const SESSION_KEY = "company_ledger_801d1_session";
     const TX_COL = "company_transactions";
@@ -1273,10 +1296,21 @@
 
       const netBalance = totalIncome - totalExpense;
       const balanceEl = document.getElementById("summary-balance");
-      balanceEl.textContent = (netBalance < 0 ? "-" : "") + formatCurrency(Math.abs(netBalance));
+      balanceEl.textContent = (netBalance < 0 ? "−" : "") + formatCurrency(Math.abs(netBalance));
       balanceEl.className = `num ledger-total text-3xl font-bold ${netBalance < 0 ? "text-[var(--expense)]" : "text-[var(--ink)]"}`;
 
       document.getElementById("summary-income").textContent = formatCurrency(totalIncome);
+
+      const mascot = document.getElementById("mascot");
+      if (monthAllTxs.length === 0) {
+        mascot.classList.add("hidden");
+      } else {
+        const happy = netBalance > 0;
+        const src = happy ? "icons/mascot-happy.webp" : "icons/mascot-sad.webp";
+        if (!mascot.src.endsWith(src)) mascot.src = src;
+        mascot.alt = happy ? "本月有盈餘，奶蛙很開心" : "本月沒有盈餘，奶蛙在煩惱";
+        mascot.classList.remove("hidden");
+      }
       document.getElementById("summary-expense").textContent = (totalExpense > 0 ? "−" : "") + formatCurrency(totalExpense);
       document.getElementById("summary-amortize-amt").textContent = formatCurrency(autoExpense);
       document.getElementById("summary-variable-amt").textContent = formatCurrency(variableExpense);
@@ -1410,6 +1444,8 @@
     }
 
     function renderCategoryPills() {
+      const hintEl = document.getElementById("category-hint");
+      if (hintEl) hintEl.textContent = CATEGORY_HINTS[state.selectedCategory] ? `包含：${CATEGORY_HINTS[state.selectedCategory]}` : "";
       const container = document.getElementById("category-pills");
       container.innerHTML = CATEGORIES[state.txType].map(cat => {
         const selected = state.selectedCategory === cat;
@@ -1428,7 +1464,7 @@
     function renderAmortizations() {
       const selectEl = document.getElementById("amort-category");
       if (selectEl.options.length === 0) {
-        selectEl.innerHTML = CATEGORIES.expense.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
+        selectEl.innerHTML = AMORT_CATEGORIES.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
       }
 
       document.getElementById("amort-count").textContent = `${state.amortizations.length} 項`;
