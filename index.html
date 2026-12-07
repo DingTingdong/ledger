@@ -2,8 +2,9 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#EEF2EA" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#EEF2EA" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#121814" media="(prefers-color-scheme: dark)" />
   <title>公司雲端協作記帳本</title>
   <!-- 載入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -12,21 +13,31 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap" rel="stylesheet">
   <style>
+    /* 帳簿紙配色：淺色 */
     :root {
-      --bg-canvas: #EEF2EA;
-      --surface-card: #FFFFFF;
-      --border-hairline: #D3DCCF;
-      --text-main: #1C2620;
-      --text-muted: #5F6D65;
-      --accent-income: #17663F;
-      --accent-expense: #A8281E;
-      --accent-auto: #2E4C8C;
+      color-scheme: light;
+      --paper: #EEF2EA; --surface: #FBFCF8; --tint: #E4EAE0; --tint-hover: #DDE5D8;
+      --rule: #D3DCCF; --rule-strong: #B9C6B3;
+      --ink: #1C2620; --ink-hover: #2B3830; --on-ink: #FBFCF8; --muted: #56635B;
+      --income: #17663F; --expense: #A8281E; --stamp: #2E4C8C;
+      --ok-bg: #E3F0E7; --ok-line: #B7D5C1; --bad-bg: #F7E6E3; --bad-line: #E3BDB7;
+    }
+    /* 深色：夜間的帳簿，墨色反白、格線壓暗 */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --paper: #121814; --surface: #1A221D; --tint: #242E28; --tint-hover: #2C3831;
+        --rule: #2F3B34; --rule-strong: #46544B;
+        --ink: #E4EBE2; --ink-hover: #C9D2C6; --on-ink: #121814; --muted: #9DAAA2;
+        --income: #6BC795; --expense: #F08C80; --stamp: #9AB4EE;
+        --ok-bg: #1C3325; --ok-line: #2E5A40; --bad-bg: #3A211E; --bad-line: #6B3832;
+      }
     }
 
     body {
       font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, 'PingFang TC', sans-serif;
-      background-color: var(--bg-canvas);
-      color: var(--text-main);
+      background-color: var(--paper);
+      color: var(--ink);
       -webkit-tap-highlight-color: transparent;
     }
 
@@ -51,27 +62,27 @@
     }
 
     /* 帳頁：每列之間一條格線，取代一張張分離的卡片 */
-    .ledger-page > * + * { border-top: 1px solid #D3DCCF; }
+    .ledger-page > * + * { border-top: 1px solid var(--rule); }
 
     /* 自動攤提印章 */
     .stamp {
       display: inline-flex; align-items: center;
-      font-size: 10px; font-weight: 700; line-height: 1;
-      color: #2E4C8C; border: 1.5px solid #2E4C8C; border-radius: 3px;
+      font-size: 12px; font-weight: 700; line-height: 1;
+      color: var(--stamp); border: 1.5px solid var(--stamp); border-radius: 3px;
       padding: 3px 5px; transform: rotate(-3deg);
-      background: rgba(46, 76, 140, 0.05);
+      background: color-mix(in srgb, var(--stamp) 8%, transparent);
     }
 
     /* 底部導覽：目前分頁上方一條墨線 */
     .nav-btn { position: relative; }
     .nav-btn.nav-active::before {
       content: ""; position: absolute; top: -8px; left: 28%; right: 28%;
-      height: 2px; border-radius: 2px; background: #1C2620;
+      height: 2px; border-radius: 2px; background: var(--ink);
     }
 
     /* 鍵盤操作時看得到焦點 */
     :focus-visible {
-      outline: 2px solid #2E4C8C;
+      outline: 2px solid var(--stamp);
       outline-offset: 2px;
     }
 
@@ -104,20 +115,20 @@
     }
   </style>
 </head>
-<body class="antialiased selection:bg-[#D3DCCF] selection:text-[#1C2620]">
+<body class="antialiased selection:bg-[var(--rule)] selection:text-[var(--ink)]">
 
   <!-- ===================================================================== -->
   <!-- 全域非侵入式通知提示 (Toast) 與確認對話框 (Custom Modal)              -->
   <!-- ===================================================================== -->
   <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-2xl pointer-events-none flex flex-col items-center gap-2"></div>
 
-  <div id="confirm-modal" class="fixed inset-0 z-[70] bg-[#1C2620]/40 backdrop-blur-[2px] hidden items-center justify-center p-4">
-    <div class="bg-[#FBFCF8] rounded-2xl max-w-xs w-full p-5 border border-[#D3DCCF]">
-      <h3 id="confirm-title" class="text-base font-bold text-[#1C2620] mb-1.5">確認操作</h3>
-      <p id="confirm-message" class="text-sm text-[#5F6D65] mb-5 leading-relaxed">確定要執行此操作嗎？</p>
+  <div id="confirm-modal" class="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="bg-[var(--surface)] rounded-2xl max-w-xs w-full p-5 border border-[var(--rule)]">
+      <h3 id="confirm-title" class="text-base font-bold text-[var(--ink)] mb-1.5">確認操作</h3>
+      <p id="confirm-message" class="text-sm text-[var(--muted)] mb-5 leading-relaxed">確定要執行此操作嗎？</p>
       <div class="flex gap-2.5">
-        <button id="confirm-cancel-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-[#EEF2EA] hover:bg-[#DDE5D8] text-[#1C2620] text-sm font-semibold transition-craft active:scale-[0.98]">取消</button>
-        <button id="confirm-ok-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-[#A8281E] hover:bg-[#82201A] text-white text-sm font-semibold transition-craft active:scale-[0.98]">確定</button>
+        <button id="confirm-cancel-btn" type="button" class="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-[var(--ink)] text-sm font-semibold transition-craft active:scale-[0.98]">取消</button>
+        <button id="confirm-ok-btn" type="button" class="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-[#A8281E] hover:bg-[#82201A] text-white text-sm font-semibold transition-craft active:scale-[0.98]">確定</button>
       </div>
     </div>
   </div>
@@ -126,62 +137,62 @@
   <!-- 畫面 1：公司通行密碼與經手人身分登入卡片                              -->
   <!-- ===================================================================== -->
   <div id="login-screen" class="min-h-screen flex flex-col items-center justify-center p-4 max-w-2xl mx-auto">
-    <div class="w-full max-w-[420px] bg-[#FBFCF8] rounded-2xl border border-[#D3DCCF] p-6 sm:p-7">
+    <div class="w-full max-w-[420px] bg-[var(--surface)] rounded-2xl border border-[var(--rule)] p-6 sm:p-7">
       <!-- 頂部狀態標籤 -->
       <div class="flex items-center justify-between mb-6">
         <div class="flex items-center gap-2">
-          <span class="w-2.5 h-2.5 rounded-full bg-[#1C2620]"></span>
-          <span id="login-company-name" class="text-sm font-bold tracking-tight text-[#1C2620]">公司雲端協作帳本</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[var(--ink)]"></span>
+          <span id="login-company-name" class="text-sm font-bold tracking-tight text-[var(--ink)]">公司雲端協作帳本</span>
         </div>
-        <span id="login-mode-badge" class="hidden inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#E4EAE0] border border-[#D3DCCF] text-[#5F6D65]">
+        <span id="login-mode-badge" class="hidden inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-[var(--tint)] border border-[var(--rule)] text-[var(--muted)]">
           <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
           <span id="login-mode-text">-</span>
         </span>
       </div>
 
-      <h1 class="text-xl font-bold tracking-tight text-[#1C2620]">登入帳本</h1>
-      <p class="text-xs text-[#5F6D65] mt-1.5 leading-relaxed">
+      <h1 class="text-xl font-bold tracking-tight text-[var(--ink)]">登入帳本</h1>
+      <p class="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
         請選擇經手人並輸入公司通行密碼，每筆收支都會自動標記經手人，方便團隊即時對帳。
       </p>
 
       <form id="login-form" class="mt-6 space-y-4">
         <div>
-          <label for="login-operator" class="block text-xs font-semibold text-[#5F6D65] mb-1.5">經手人</label>
+          <label for="login-operator" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">經手人</label>
           <div class="relative">
             <select id="login-operator" required
-              class="appearance-none w-full pl-3.5 pr-10 py-3 text-sm font-medium text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white disabled:text-[#1C2620] disabled:opacity-100 transition-craft">
+              class="appearance-none w-full pl-3.5 pr-10 py-3 text-base sm:text-sm font-medium text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] disabled:text-[var(--ink)] disabled:opacity-100 transition-craft">
             </select>
-            <svg id="login-operator-chevron" class="w-4 h-4 text-[#5F6D65] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+            <svg id="login-operator-chevron" class="w-4 h-4 text-[var(--muted)] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
           </div>
         </div>
 
         <div>
-          <span class="block text-xs font-semibold text-[#5F6D65] mb-1.5">登入身分</span>
-          <div id="login-role" class="grid grid-cols-2 gap-1.5 p-1 bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl">
-            <button type="button" data-role="staff" class="role-btn py-2.5 rounded-lg text-xs font-bold bg-[#1C2620] text-white transition-craft">一般成員</button>
-            <button type="button" data-role="admin" class="role-btn py-2.5 rounded-lg text-xs font-bold text-[#5F6D65] hover:text-[#1C2620] transition-craft">管理員（Google）</button>
+          <span class="block text-xs font-semibold text-[var(--muted)] mb-1.5">登入身分</span>
+          <div id="login-role" class="grid grid-cols-2 gap-1.5 p-1 bg-[var(--paper)] border border-[var(--rule)] rounded-xl">
+            <button type="button" data-role="staff" class="role-btn min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] transition-craft">一般成員</button>
+            <button type="button" data-role="admin" class="role-btn min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft">管理員（Google）</button>
           </div>
         </div>
 
         <div class="relative">
           <div id="login-password-wrap">
-          <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[#5F6D65] mb-1.5">公司通行密碼</label>
+          <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">公司通行密碼</label>
           <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司通行密碼"
-            class="w-full px-3.5 py-3 text-sm font-medium text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+            class="w-full px-3.5 py-3 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
         </div>
           <!-- 管理員模式：佔用同一個位置，避免登入框高度改變造成畫面跳動 -->
-          <div id="login-google-note" class="hidden absolute inset-0 flex items-center gap-3 px-3.5 rounded-xl bg-[#EEF2EA] border border-[#D3DCCF]">
+          <div id="login-google-note" class="hidden absolute inset-0 flex items-center gap-3 px-3.5 rounded-xl bg-[var(--paper)] border border-[var(--rule)]">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
             <div class="text-xs leading-relaxed">
-              <div class="font-bold text-[#1C2620]">以管理員 Google 帳號驗證</div>
-              <div class="text-[#5F6D65]">不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號</div>
+              <div class="font-bold text-[var(--ink)]">以管理員 Google 帳號驗證</div>
+              <div class="text-[var(--muted)]">不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號</div>
             </div>
           </div>
         </div>
 
-        <p id="login-error" class="text-xs font-medium text-[#A8281E] min-h-[16px]"></p>
+        <p id="login-error" class="text-xs font-medium text-[var(--expense)] min-h-[16px]"></p>
 
-        <button type="submit" id="btn-login" class="w-full py-3.5 bg-[#1C2620] disabled:opacity-60 hover:bg-[#2B3830] active:scale-[0.98] text-white text-sm font-bold rounded-xl transition-craft flex items-center justify-center gap-2">
+        <button type="submit" id="btn-login" class="w-full py-3.5 bg-[var(--ink)] disabled:opacity-60 hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] text-sm font-bold rounded-xl transition-craft flex items-center justify-center gap-2">
           <span id="btn-login-text">進入公司帳本</span>
         </button>
       </form>
@@ -192,16 +203,16 @@
   <!-- ===================================================================== -->
   <!-- 畫面 2：主應用程式容器（登入後顯示）                                  -->
   <!-- ===================================================================== -->
-  <div id="app-shell" class="hidden max-w-2xl mx-auto min-h-screen bg-[#EEF2EA] sm:border-x border-[#D3DCCF] flex flex-col pb-24">
+  <div id="app-shell" class="hidden max-w-2xl mx-auto min-h-screen bg-[var(--paper)] sm:border-x border-[var(--rule)] flex flex-col pb-24">
 
     <!-- 頂部極簡狀態列 -->
-    <header class="sticky top-0 z-20 bg-[#EEF2EA]/95 backdrop-blur-sm border-b border-[#D3DCCF] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+    <header class="sticky top-0 z-20 bg-[var(--paper)] backdrop-blur-sm border-b border-[var(--rule)] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <h1 id="header-company-name" class="text-base font-bold tracking-tight text-[#1C2620] truncate">公司雲端協作帳本</h1>
+          <h1 id="header-company-name" class="text-base font-bold tracking-tight text-[var(--ink)] truncate">公司雲端協作帳本</h1>
         </div>
         <!-- 即時同步狀態膠囊 -->
-        <div id="sync-status-pill" class="inline-flex items-center gap-1.5 mt-0.5 text-[11px] font-medium text-[#5F6D65]">
+        <div id="sync-status-pill" class="inline-flex items-center gap-1.5 mt-0.5 text-xs font-medium text-[var(--muted)]">
           <span id="sync-dot" class="w-2 h-2 rounded-full bg-[#17663F]"></span>
           <span id="sync-text">已同步</span>
         </div>
@@ -209,16 +220,16 @@
 
       <!-- 經手人標記與切換/登出按鈕 -->
       <button id="btn-logout-switch" type="button" title="切換人員或登出"
-        class="shrink-0 min-h-[40px] pl-3 pr-2.5 rounded-xl bg-[#FBFCF8] border border-[#D3DCCF] hover:bg-[#E4EAE0] active:scale-[0.98] text-xs font-semibold text-[#1C2620] flex items-center gap-2 transition-craft">
+        class="shrink-0 min-h-[44px] pl-3 pr-3 rounded-xl bg-[var(--surface)] border border-[var(--rule)] hover:bg-[var(--tint)] active:scale-[0.98] text-xs font-semibold text-[var(--ink)] flex items-center gap-2 transition-craft">
         <span id="header-operator-name" class="max-w-[110px] truncate">經手人</span>
-        <span id="header-admin-badge" class="hidden text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#1C2620] text-[#FBFCF8]">管理員</span>
-        <span class="w-px h-4 bg-[#D3DCCF]" aria-hidden="true"></span>
-        <span class="font-medium text-[#5F6D65]">登出</span>
+        <span id="header-admin-badge" class="hidden text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--ink)] text-[var(--on-ink)]">管理員</span>
+        <span class="w-px h-4 bg-[var(--rule)]" aria-hidden="true"></span>
+        <span class="font-medium text-[var(--muted)]">登出</span>
       </button>
     </header>
 
     <!-- 雲端權限或網路錯誤警告橫幅 -->
-    <div id="firestore-error-banner" class="hidden mx-4 sm:mx-6 mt-4 p-3.5 rounded-xl bg-[#F7E6E3] border border-[#E3BDB7] text-xs text-[#A8281E] leading-relaxed">
+    <div id="firestore-error-banner" class="hidden mx-4 sm:mx-6 mt-4 p-3.5 rounded-xl bg-[var(--bad-bg)] border border-[var(--bad-line)] text-xs text-[var(--expense)] leading-relaxed">
       <div class="font-bold mb-1">⚠️ 雲端資料庫連線受阻</div>
       <p id="firestore-error-msg">無法讀取或寫入 Firestore 資料。若距離建立資料庫已超過 30 天，請前往 Firebase 控制台「Firestore Database → 規則」將讀寫權限延長或更新。</p>
     </div>
@@ -232,59 +243,59 @@
       <section id="tab-overview" class="space-y-4">
 
         <!-- 月份選擇器 -->
-        <div class="bg-[#FBFCF8] rounded-2xl p-1.5 border border-[#D3DCCF] flex items-center justify-between">
-          <button id="btn-prev-month" type="button" aria-label="上個月" class="p-2.5 rounded-xl hover:bg-[#EEF2EA] active:scale-[0.96] text-[#1C2620] transition-craft">
+        <div class="bg-[var(--surface)] rounded-2xl p-1.5 border border-[var(--rule)] flex items-center justify-between">
+          <button id="btn-prev-month" type="button" aria-label="上個月" class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-[var(--paper)] active:scale-[0.96] text-[var(--ink)] transition-craft">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
           </button>
           <div class="text-center">
-            <span id="current-month-label" class="num text-base font-semibold text-[#1C2620]">2026年 12月</span>
+            <span id="current-month-label" class="num text-base font-semibold text-[var(--ink)]">2026年 12月</span>
           </div>
-          <button id="btn-next-month" type="button" aria-label="下個月" class="p-2.5 rounded-xl hover:bg-[#EEF2EA] active:scale-[0.96] text-[#1C2620] transition-craft">
+          <button id="btn-next-month" type="button" aria-label="下個月" class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-[var(--paper)] active:scale-[0.96] text-[var(--ink)] transition-craft">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
           </button>
         </div>
 
         <!-- 本月財務摘要：會計報表式（收入、支出、結餘雙底線） -->
-        <div class="bg-[#FBFCF8] rounded-2xl px-5 pt-4 pb-5 border border-[#D3DCCF]">
+        <div class="bg-[var(--surface)] rounded-2xl px-5 pt-4 pb-5 border border-[var(--rule)]">
           <div class="flex items-center justify-between mb-3">
-            <span class="text-sm font-bold text-[#1C2620]">本月收支</span>
-            <span id="month-badge" class="text-[11px] font-medium text-[#5F6D65]">當月統計</span>
+            <span class="text-sm font-bold text-[var(--ink)]">本月收支</span>
+            <span id="month-badge" class="text-xs font-medium text-[var(--muted)]">當月統計</span>
           </div>
 
           <div class="space-y-1.5">
             <div class="flex items-baseline justify-between">
-              <span class="text-sm text-[#5F6D65]">收入</span>
-              <span id="summary-income" class="num text-lg font-semibold text-[#17663F]">$0</span>
+              <span class="text-sm text-[var(--muted)]">收入</span>
+              <span id="summary-income" class="num text-lg font-semibold text-[var(--income)]">$0</span>
             </div>
             <div class="flex items-baseline justify-between">
-              <span class="text-sm text-[#5F6D65]">支出</span>
-              <span id="summary-expense" class="num text-lg font-semibold text-[#A8281E]">$0</span>
+              <span class="text-sm text-[var(--muted)]">支出</span>
+              <span id="summary-expense" class="num text-lg font-semibold text-[var(--expense)]">$0</span>
             </div>
           </div>
 
-          <div class="flex items-baseline justify-between mt-3 pt-3 border-t border-[#1C2620]/70">
-            <span class="text-sm font-bold text-[#1C2620]">結餘</span>
-            <span id="summary-balance" class="num ledger-total text-3xl font-bold text-[#1C2620]">$0</span>
+          <div class="flex items-baseline justify-between mt-3 pt-3 border-t border-[var(--ink)]">
+            <span class="text-sm font-bold text-[var(--ink)]">結餘</span>
+            <span id="summary-balance" class="num ledger-total text-3xl font-bold text-[var(--ink)]">$0</span>
           </div>
 
           <!-- 固定攤提佔比進度條 -->
-          <div class="mt-5 pt-4 border-t border-[#D3DCCF]">
-            <div class="flex items-center justify-between text-[11px] font-medium text-[#5F6D65] mb-2">
+          <div class="mt-5 pt-4 border-t border-[var(--rule)]">
+            <div class="flex items-center justify-between text-xs font-medium text-[var(--muted)] mb-2">
               <span>支出組成</span>
-              <span id="expense-ratio-text" class="tabular-nums font-semibold text-[#1C2620]">0% / 0%</span>
+              <span id="expense-ratio-text" class="tabular-nums font-semibold text-[var(--ink)]">0% / 0%</span>
             </div>
-            <div class="w-full h-2 bg-[#EEF2EA] rounded-full overflow-hidden flex">
+            <div class="w-full h-2 bg-[var(--paper)] rounded-full overflow-hidden flex">
               <div id="bar-amortize" style="width: 0%" class="bg-[#2E4C8C] h-full transition-craft"></div>
               <div id="bar-variable" style="width: 0%" class="bg-[#A8281E] h-full transition-craft"></div>
             </div>
-            <div class="flex items-center justify-between text-[11px] mt-2 tabular-nums">
-              <div class="flex items-center gap-1.5 text-[#5F6D65]">
+            <div class="flex items-center justify-between text-xs mt-2 tabular-nums">
+              <div class="flex items-center gap-1.5 text-[var(--muted)]">
                 <span class="w-2 h-2 rounded-sm bg-[#2E4C8C]"></span>
-                <span>固定攤提 <strong id="summary-amortize-amt" class="num text-[#1C2620] font-semibold">$0</strong></span>
+                <span>固定攤提 <strong id="summary-amortize-amt" class="num text-[var(--ink)] font-semibold">$0</strong></span>
               </div>
-              <div class="flex items-center gap-1.5 text-[#5F6D65]">
+              <div class="flex items-center gap-1.5 text-[var(--muted)]">
                 <span class="w-2 h-2 rounded-sm bg-[#A8281E]"></span>
-                <span>一般支出 <strong id="summary-variable-amt" class="num text-[#1C2620] font-semibold">$0</strong></span>
+                <span>一般支出 <strong id="summary-variable-amt" class="num text-[var(--ink)] font-semibold">$0</strong></span>
               </div>
             </div>
           </div>
@@ -293,19 +304,19 @@
         <!-- 搜尋框與篩選膠囊列 -->
         <div class="space-y-2.5 pt-1">
           <div class="relative">
-            <svg class="w-4 h-4 text-[#5F6D65] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/></svg>
+            <svg class="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/></svg>
             <input type="text" id="search-input" placeholder="搜尋備註、分類或經手人..."
-              class="w-full pl-9 pr-4 py-2.5 text-xs bg-[#FBFCF8] border border-[#D3DCCF] rounded-xl text-[#1C2620] placeholder:text-[#5F6D65] focus:outline-none focus:border-[#1C2620] transition-craft" />
+              class="w-full pl-9 pr-4 py-2.5 text-base sm:text-sm bg-[var(--surface)] border border-[var(--rule)] rounded-xl text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--ink)] transition-craft" />
           </div>
 
           <div class="flex items-center justify-between gap-2">
             <div id="filter-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button type="button" data-filter="all" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[#1C2620] text-white border border-[#1C2620] transition-craft shrink-0">全部</button>
-              <button type="button" data-filter="income" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-[#FBFCF8] text-[#5F6D65] border border-[#D3DCCF] hover:text-[#1C2620] transition-craft shrink-0">收入</button>
-              <button type="button" data-filter="expense" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-[#FBFCF8] text-[#5F6D65] border border-[#D3DCCF] hover:text-[#1C2620] transition-craft shrink-0">支出</button>
-              <button type="button" data-filter="auto" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-[#FBFCF8] text-[#5F6D65] border border-[#D3DCCF] hover:text-[#1C2620] transition-craft shrink-0">自動攤提</button>
+              <button type="button" data-filter="all" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0">全部</button>
+              <button type="button" data-filter="income" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">收入</button>
+              <button type="button" data-filter="expense" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">支出</button>
+              <button type="button" data-filter="auto" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">自動攤提</button>
             </div>
-            <span id="transaction-count" class="text-xs text-[#5F6D65] tabular-nums shrink-0">0 筆</span>
+            <span id="transaction-count" class="text-xs text-[var(--muted)] tabular-nums shrink-0">0 筆</span>
           </div>
         </div>
 
@@ -320,20 +331,20 @@
       <!-- 分頁 2：快速記一筆 (Quick Add)                                     -->
       <!-- ================================================================= -->
       <section id="tab-add" class="hidden space-y-4">
-        <div class="bg-[#FBFCF8] rounded-2xl p-5 border border-[#D3DCCF]">
+        <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)]">
           <div class="flex items-center justify-between mb-4">
-            <h2 class="text-base font-bold text-[#1C2620]">新增公司收支</h2>
-            <span class="text-[11px] font-medium text-[#5F6D65] bg-[#EEF2EA] border border-[#D3DCCF] px-2.5 py-1 rounded-lg">
-              經手人：<strong id="add-operator-badge" class="text-[#1C2620]">-</strong>
+            <h2 class="text-base font-bold text-[var(--ink)]">新增公司收支</h2>
+            <span class="text-xs font-medium text-[var(--muted)] bg-[var(--paper)] border border-[var(--rule)] px-2.5 py-1 rounded-lg">
+              經手人：<strong id="add-operator-badge" class="text-[var(--ink)]">-</strong>
             </span>
           </div>
 
           <!-- 支出 / 收入 切換開關 -->
-          <div class="grid grid-cols-2 gap-1.5 p-1 bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl mb-5">
-            <button type="button" id="btn-type-expense" class="py-2.5 rounded-lg text-xs font-bold bg-[#A8281E] text-white transition-craft">
+          <div class="grid grid-cols-2 gap-1.5 p-1 bg-[var(--paper)] border border-[var(--rule)] rounded-xl mb-5">
+            <button type="button" id="btn-type-expense" class="min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[#A8281E] text-white transition-craft">
               支出
             </button>
-            <button type="button" id="btn-type-income" class="py-2.5 rounded-lg text-xs font-bold text-[#5F6D65] hover:text-[#1C2620] transition-craft">
+            <button type="button" id="btn-type-income" class="min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft">
               收入
             </button>
           </div>
@@ -341,17 +352,17 @@
           <form id="tx-form" class="space-y-4">
             <!-- 大字體金額輸入 -->
             <div>
-              <label for="tx-amount" class="block text-xs font-semibold text-[#5F6D65] mb-1.5">金額 (TWD)</label>
+              <label for="tx-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">金額 (TWD)</label>
               <div class="relative">
-                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-bold text-[#5F6D65]">$</span>
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-bold text-[var(--muted)]">$</span>
                 <input type="number" id="tx-amount" inputmode="decimal" step="any" min="1" required placeholder="0"
-                  class="num w-full pl-9 pr-4 py-3 text-2xl font-semibold text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="num w-full pl-9 pr-4 py-3 text-2xl font-semibold text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
 
             <!-- 常用公司分類快選標籤 -->
             <div>
-              <label class="block text-xs font-semibold text-[#5F6D65] mb-2">會計分類</label>
+              <label class="block text-xs font-semibold text-[var(--muted)] mb-2">會計分類</label>
               <div id="category-pills" class="flex flex-wrap gap-2">
                 <!-- 動態渲染分類標籤 -->
               </div>
@@ -360,18 +371,18 @@
             <!-- 日期與備註 -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label for="tx-date" class="block text-xs font-semibold text-[#5F6D65] mb-1.5">入帳日期</label>
+                <label for="tx-date" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">入帳日期</label>
                 <input type="date" id="tx-date" required
-                  class="w-full px-3.5 py-2.5 text-sm font-medium text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-3.5 py-2.5 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="tx-note" class="block text-xs font-semibold text-[#5F6D65] mb-1.5">摘要 / 備註說明</label>
+                <label for="tx-note" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">摘要 / 備註說明</label>
                 <input type="text" id="tx-note" required placeholder="例如：A專案款項、影印紙採購..."
-                  class="w-full px-3.5 py-2.5 text-sm text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
 
-            <button type="submit" id="btn-submit-tx" class="w-full py-3.5 mt-2 bg-[#1C2620] hover:bg-[#2B3830] active:scale-[0.98] text-white font-bold text-sm rounded-xl transition-craft flex items-center justify-center gap-2">
+            <button type="submit" id="btn-submit-tx" class="w-full py-3.5 mt-2 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-bold text-sm rounded-xl transition-craft flex items-center justify-center gap-2">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
               <span>儲存並同步至雲端</span>
             </button>
@@ -385,43 +396,43 @@
       <section id="tab-amortization" class="hidden space-y-4">
 
         <!-- 引擎防重複機制說明 -->
-        <div class="bg-[#FBFCF8] rounded-2xl p-4 border border-[#D3DCCF] flex items-start gap-3">
-          <div class="p-2 rounded-xl bg-[#E4EAE0] text-[#1C2620] shrink-0 mt-0.5">
+        <div class="bg-[var(--surface)] rounded-2xl p-4 border border-[var(--rule)] flex items-start gap-3">
+          <div class="p-2 rounded-xl bg-[var(--tint)] text-[var(--ink)] shrink-0 mt-0.5">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
           </div>
           <div>
-            <h3 class="text-xs font-bold text-[#1C2620]">固定支出每月自動記帳</h3>
-            <p class="text-xs text-[#5F6D65] mt-1 leading-relaxed">
+            <h3 class="text-xs font-bold text-[var(--ink)]">固定支出每月自動記帳</h3>
+            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">
               房租、軟體訂閱、設備分期這類每月固定的支出，設定一次就好。每個月第一位打開帳本的人會讓它自動記上，幾個人同時打開也只會記一筆。
             </p>
           </div>
         </div>
 
         <!-- 非管理員提示 -->
-        <div id="amort-admin-notice" class="hidden bg-[#FBFCF8] rounded-2xl p-4 border border-[#D3DCCF] text-xs text-[#5F6D65] leading-relaxed">
-          <strong class="text-[#1C2620]">固定攤提規則僅限管理員設定。</strong>每月自動入帳不受影響，任何成員開啟帳本都會照常扣款。如需新增或調整，請聯絡管理員。
+        <div id="amort-admin-notice" class="hidden bg-[var(--surface)] rounded-2xl p-4 border border-[var(--rule)] text-xs text-[var(--muted)] leading-relaxed">
+          <strong class="text-[var(--ink)]">固定攤提規則僅限管理員設定。</strong>每月自動入帳不受影響，任何成員開啟帳本都會照常扣款。如需新增或調整，請聯絡管理員。
         </div>
 
         <!-- 新增固定攤提表單 -->
-        <div id="amort-form-card" class="bg-[#FBFCF8] rounded-2xl p-5 border border-[#D3DCCF]">
-          <h2 class="text-base font-bold text-[#1C2620] mb-3.5">新增固定攤提規則</h2>
+        <div id="amort-form-card" class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)]">
+          <h2 class="text-base font-bold text-[var(--ink)] mb-3.5">新增固定攤提規則</h2>
 
           <form id="amort-form" class="space-y-3.5">
             <div>
-              <label for="amort-title" class="block text-xs font-semibold text-[#5F6D65] mb-1">攤提項目名稱</label>
+              <label for="amort-title" class="block text-xs font-semibold text-[var(--muted)] mb-1">攤提項目名稱</label>
               <input type="text" id="amort-title" required placeholder="例如：辦公室租金、雲端伺服器、設備分期付款"
-                class="w-full px-3.5 py-2.5 text-sm text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
             </div>
 
             <div class="grid grid-cols-2 gap-3">
               <div>
-                <label for="amort-amount" class="block text-xs font-semibold text-[#5F6D65] mb-1">每月扣款金額 ($)</label>
+                <label for="amort-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月扣款金額 ($)</label>
                 <input type="number" id="amort-amount" inputmode="decimal" min="1" required placeholder="15000"
-                  class="w-full px-3.5 py-2.5 text-sm font-bold text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-3.5 py-2.5 text-base sm:text-sm font-bold text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="amort-category" class="block text-xs font-semibold text-[#5F6D65] mb-1">會計分類</label>
-                <select id="amort-category" class="w-full px-3 py-2.5 text-sm text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft">
+                <label for="amort-category" class="block text-xs font-semibold text-[var(--muted)] mb-1">會計分類</label>
+                <select id="amort-category" class="w-full px-3 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft">
                   <!-- 動態填入支出分類 -->
                 </select>
               </div>
@@ -429,27 +440,27 @@
 
             <div class="grid grid-cols-3 gap-2.5">
               <div>
-                <label for="amort-start-month" class="block text-xs font-semibold text-[#5F6D65] mb-1">起始月份</label>
+                <label for="amort-start-month" class="block text-xs font-semibold text-[var(--muted)] mb-1">起始月份</label>
                 <input type="month" id="amort-start-month" required
-                  class="w-full px-2.5 py-2.5 text-xs font-medium text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-2.5 py-2.5 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="amort-day" class="block text-xs font-semibold text-[#5F6D65] mb-1">扣款日 (1~28)</label>
+                <label for="amort-day" class="block text-xs font-semibold text-[var(--muted)] mb-1">扣款日 (1~28)</label>
                 <input type="number" id="amort-day" min="1" max="28" value="5" required
-                  class="w-full px-3 py-2.5 text-sm text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-3 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
               <div>
-                <label for="amort-months" class="block text-xs font-semibold text-[#5F6D65] mb-1">總期數 (0=永久)</label>
+                <label for="amort-months" class="block text-xs font-semibold text-[var(--muted)] mb-1">總期數 (0=永久)</label>
                 <input type="number" id="amort-months" min="0" max="360" value="0" required
-                  class="w-full px-3 py-2.5 text-sm text-[#1C2620] tabular-nums bg-[#EEF2EA] border border-[#D3DCCF] rounded-xl focus:outline-none focus:border-[#1C2620] focus:bg-white transition-craft" />
+                  class="w-full px-3 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
 
-            <p class="text-[11px] text-[#5F6D65]">
-              註：總期數填寫 <strong class="text-[#1C2620]">0</strong> 代表永久固定支出；填寫如 <strong class="text-[#1C2620]">12</strong> 則自動計算已扣期數，期滿自動停止。
+            <p class="text-xs text-[var(--muted)]">
+              註：總期數填寫 <strong class="text-[var(--ink)]">0</strong> 代表永久固定支出；填寫如 <strong class="text-[var(--ink)]">12</strong> 則自動計算已扣期數，期滿自動停止。
             </p>
 
-            <button type="submit" id="btn-submit-amort" class="w-full py-3 bg-[#1C2620] hover:bg-[#2B3830] active:scale-[0.98] text-white font-bold text-xs rounded-xl transition-craft flex items-center justify-center gap-1.5">
+            <button type="submit" id="btn-submit-amort" class="w-full min-h-[44px] py-3 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-bold text-xs rounded-xl transition-craft flex items-center justify-center gap-1.5">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
               <span>建立規則</span>
             </button>
@@ -459,8 +470,8 @@
         <!-- 已建立的固定攤提規則列表 -->
         <div class="pt-1">
           <div class="flex items-center justify-between px-0.5 mb-2">
-            <h3 class="text-sm font-bold text-[#1C2620]">目前的攤提規則</h3>
-            <span id="amort-count" class="text-xs text-[#5F6D65] tabular-nums">0 項</span>
+            <h3 class="text-sm font-bold text-[var(--ink)]">目前的攤提規則</h3>
+            <span id="amort-count" class="text-xs text-[var(--muted)] tabular-nums">0 項</span>
           </div>
           <div id="amort-list" class="space-y-2.5">
             <!-- 動態渲染攤提卡片 -->
@@ -475,60 +486,60 @@
       <section id="tab-export" class="hidden space-y-4">
 
         <!-- CSV 會計對帳匯出 -->
-        <div class="bg-[#FBFCF8] rounded-2xl p-5 border border-[#D3DCCF] space-y-3">
+        <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3">
           <div>
-            <h2 class="text-base font-bold text-[#1C2620]">匯出本月會計對帳 CSV</h2>
-            <p class="text-xs text-[#5F6D65] mt-1 leading-relaxed">
+            <h2 class="text-base font-bold text-[var(--ink)]">匯出本月會計對帳 CSV</h2>
+            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">
               匯出檔案已內建 UTF-8 BOM 編碼，Excel 或 Numbers 直接開啟繁體中文完全不亂碼。
             </p>
           </div>
 
-          <button id="btn-export-month-csv" type="button" class="w-full py-3.5 px-4 bg-[#1C2620] hover:bg-[#2B3830] active:scale-[0.98] text-white font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
+          <button id="btn-export-month-csv" type="button" class="w-full py-3.5 px-4 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
             <span id="export-month-btn-text">匯出本月會計對帳 CSV</span>
           </button>
 
-          <button id="btn-export-all-csv" type="button" class="w-full py-3 px-4 bg-[#EEF2EA] hover:bg-[#DDE5D8] active:scale-[0.98] text-[#1C2620] border border-[#D3DCCF] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
-            <svg class="w-4 h-4 text-[#5F6D65]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          <button id="btn-export-all-csv" type="button" class="w-full min-h-[44px] py-3 px-4 bg-[var(--paper)] hover:bg-[var(--tint-hover)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
+            <svg class="w-4 h-4 text-[var(--muted)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             <span>匯出全部歷史帳目 (CSV)</span>
           </button>
         </div>
 
         <!-- 雲端連線與健康檢查狀態 -->
-        <div class="bg-[#FBFCF8] rounded-2xl p-5 border border-[#D3DCCF] space-y-3.5">
+        <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3.5">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-[#1C2620]">雲端資料庫健康檢查</h2>
-            <span id="health-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E3F0E7] text-[#17663F] border border-[#B7D5C1]">連線正常</span>
+            <h2 class="text-base font-bold text-[var(--ink)]">雲端資料庫健康檢查</h2>
+            <span id="health-status-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">連線正常</span>
           </div>
 
-          <div class="bg-[#EEF2EA] rounded-xl p-3.5 border border-[#D3DCCF] space-y-2.5 text-xs">
+          <div class="bg-[var(--paper)] rounded-xl p-3.5 border border-[var(--rule)] space-y-2.5 text-xs">
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">Firebase 專案 ID</span>
-              <span class="font-mono font-bold text-[#1C2620]">company-ledger-801d1</span>
+              <span class="text-[var(--muted)]">Firebase 專案 ID</span>
+              <span class="font-mono font-bold text-[var(--ink)]">company-ledger-801d1</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">驗證模式</span>
-              <span id="settings-auth-mode" class="font-bold text-[#1C2620]">-</span>
+              <span class="text-[var(--muted)]">驗證模式</span>
+              <span id="settings-auth-mode" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">登入身分</span>
-              <span id="settings-role" class="font-bold text-[#1C2620]">-</span>
+              <span class="text-[var(--muted)]">登入身分</span>
+              <span id="settings-role" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">當前登入經手人</span>
-              <span id="settings-operator" class="font-bold text-[#1C2620]">-</span>
+              <span class="text-[var(--muted)]">當前登入經手人</span>
+              <span id="settings-operator" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">雲端收支總筆數（不含作廢）</span>
-              <span id="settings-total-tx" class="font-mono font-semibold text-[#1C2620] tabular-nums">0 筆</span>
+              <span class="text-[var(--muted)]">雲端收支總筆數（不含作廢）</span>
+              <span id="settings-total-tx" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 筆</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[#5F6D65]">雲端攤提規則數</span>
-              <span id="settings-total-amort" class="font-mono font-semibold text-[#1C2620] tabular-nums">0 項</span>
+              <span class="text-[var(--muted)]">雲端攤提規則數</span>
+              <span id="settings-total-amort" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 項</span>
             </div>
           </div>
 
-          <button id="btn-health-check" type="button" class="w-full py-2.5 px-4 bg-[#FBFCF8] hover:bg-[#E4EAE0] active:scale-[0.98] text-[#1C2620] border border-[#D3DCCF] font-semibold text-xs rounded-xl transition-craft">
+          <button id="btn-health-check" type="button" class="w-full min-h-[44px] py-2.5 px-4 bg-[var(--surface)] hover:bg-[var(--tint)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft">
             立即測試雲端讀取狀態
           </button>
         </div>
@@ -538,25 +549,25 @@
     </main>
 
     <!-- 底部固定導覽列 -->
-    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl bg-[#FBFCF8]/95 backdrop-blur-sm border-t border-[#D3DCCF] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-around">
-      <button type="button" data-tab="overview" aria-current="page" class="nav-active nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[#1C2620] font-bold transition-craft">
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl bg-[var(--surface)] backdrop-blur-sm border-t border-[var(--rule)] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-around">
+      <button type="button" data-tab="overview" aria-current="page" class="nav-active nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[var(--ink)] font-bold transition-craft">
         <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
-        <span class="text-[11px]">總覽明細</span>
+        <span class="text-xs">總覽明細</span>
       </button>
 
-      <button type="button" data-tab="add" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[#5F6D65] hover:text-[#1C2620] font-medium transition-craft">
+      <button type="button" data-tab="add" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[var(--muted)] hover:text-[var(--ink)] font-medium transition-craft">
         <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <span class="text-[11px]">記一筆</span>
+        <span class="text-xs">記一筆</span>
       </button>
 
-      <button type="button" data-tab="amortization" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[#5F6D65] hover:text-[#1C2620] font-medium transition-craft">
+      <button type="button" data-tab="amortization" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[var(--muted)] hover:text-[var(--ink)] font-medium transition-craft">
         <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-        <span class="text-[11px]">固定攤提</span>
+        <span class="text-xs">固定攤提</span>
       </button>
 
-      <button type="button" data-tab="export" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[#5F6D65] hover:text-[#1C2620] font-medium transition-craft">
+      <button type="button" data-tab="export" class="nav-btn flex-1 min-h-[52px] flex flex-col items-center justify-center py-1.5 px-2 rounded-xl text-[var(--muted)] hover:text-[var(--ink)] font-medium transition-craft">
         <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-        <span class="text-[11px]">匯出與設定</span>
+        <span class="text-xs">匯出與設定</span>
       </button>
     </nav>
 
@@ -766,19 +777,19 @@
         syncText.textContent = "已同步";
         banner.classList.add("hidden");
         healthBadge.textContent = "連線正常";
-        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#E3F0E7] text-[#17663F] border border-[#B7D5C1]";
+        healthBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]";
       } else if (status === "offline") {
         syncDot.className = "w-2 h-2 rounded-full bg-amber-500";
         syncText.textContent = "離線中（顯示本機快取）";
         healthBadge.textContent = "離線";
-        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+        healthBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
       } else {
         syncDot.className = "w-2 h-2 rounded-full bg-[#A8281E]";
         syncText.textContent = "雲端連線異常";
         banner.classList.remove("hidden");
         if (errorDetail) errorMsg.textContent = errorDetail;
         healthBadge.textContent = "連線異常";
-        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#F7E6E3] text-[#A8281E] border border-[#E3BDB7]";
+        healthBadge.className = "text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--bad-bg)] text-[var(--expense)] border border-[var(--bad-line)]";
       }
     }
 
@@ -1042,8 +1053,8 @@
       state.loginRole = role;
       document.querySelectorAll(".role-btn").forEach(b => {
         b.className = b.dataset.role === role
-          ? "role-btn py-2.5 rounded-lg text-xs font-bold bg-[#1C2620] text-white transition-craft"
-          : "role-btn py-2.5 rounded-lg text-xs font-bold text-[#5F6D65] hover:text-[#1C2620] transition-craft";
+          ? "role-btn min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] transition-craft"
+          : "role-btn min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft";
       });
       const isAdminRole = role === "admin" && AUTH_MODE === "firebase";
       const pwdInput = document.getElementById("login-password");
@@ -1129,9 +1140,9 @@
         const btn = document.querySelector(`.nav-btn[data-tab="${t}"]`);
         const on = t === tabName;
         section.classList.toggle("hidden", !on);
-        btn.classList.toggle("text-[#1C2620]", on);
+        btn.classList.toggle("text-[var(--ink)]", on);
         btn.classList.toggle("font-bold", on);
-        btn.classList.toggle("text-[#5F6D65]", !on);
+        btn.classList.toggle("text-[var(--muted)]", !on);
         btn.classList.toggle("font-medium", !on);
         btn.classList.toggle("nav-active", on);
         if (on) btn.setAttribute("aria-current", "page"); else btn.removeAttribute("aria-current");
@@ -1181,7 +1192,7 @@
       const netBalance = totalIncome - totalExpense;
       const balanceEl = document.getElementById("summary-balance");
       balanceEl.textContent = (netBalance < 0 ? "-" : "") + formatCurrency(Math.abs(netBalance));
-      balanceEl.className = `num ledger-total text-3xl font-bold ${netBalance < 0 ? "text-[#A8281E]" : "text-[#1C2620]"}`;
+      balanceEl.className = `num ledger-total text-3xl font-bold ${netBalance < 0 ? "text-[var(--expense)]" : "text-[var(--ink)]"}`;
 
       document.getElementById("summary-income").textContent = formatCurrency(totalIncome);
       document.getElementById("summary-expense").textContent = (totalExpense > 0 ? "−" : "") + formatCurrency(totalExpense);
@@ -1221,9 +1232,9 @@
         const loading = !state.txLoaded;
         const filtered = !loading && (q || state.filterType !== "all") && monthAllTxs.length > 0;
         listEl.innerHTML = `
-          <div class="rounded-2xl px-6 py-10 text-center border border-dashed border-[#B9C6B3]">
-            <p class="text-sm font-bold text-[#1C2620]">${loading ? "正在讀取帳本…" : (filtered ? "沒有符合篩選條件的明細" : "這個月還沒有記帳")}</p>
-            <p class="text-xs text-[#5F6D65] mt-1.5">${loading ? "" : (filtered ? "清除搜尋文字或改選「全部」再看看" : "按下方「記一筆」新增第一筆收支")}</p>
+          <div class="rounded-2xl px-6 py-10 text-center border border-dashed border-[var(--rule-strong)]">
+            <p class="text-sm font-bold text-[var(--ink)]">${loading ? "正在讀取帳本…" : (filtered ? "沒有符合篩選條件的明細" : "這個月還沒有記帳")}</p>
+            <p class="text-xs text-[var(--muted)] mt-1.5">${loading ? "" : (filtered ? "清除搜尋文字或改選「全部」再看看" : "按下方「記一筆」新增第一筆收支")}</p>
           </div>
         `;
         return;
@@ -1242,7 +1253,7 @@
 
       const rowHTML = tx => {
         const isExpense = tx.type === "expense";
-        const amountClass = tx.projected ? "text-[#5F6D65]" : (isExpense ? "text-[#A8281E]" : "text-[#17663F]");
+        const amountClass = tx.projected ? "text-[var(--muted)]" : (isExpense ? "text-[var(--expense)]" : "text-[var(--income)]");
         const sign = isExpense ? "−" : "+";
         // 預估列已在「預計固定攤提」區塊標示，不再每列加徽章，名稱才不會被截斷
         const mark = (!tx.projected && tx.isAutoAmortization) ? `<span class="stamp shrink-0">自動攤提</span>` : "";
@@ -1251,9 +1262,9 @@
           : (tx.isAutoAmortization
             ? `系統入帳${tx.postedBy ? `（${escapeHTML(tx.postedBy)} 開啟時）` : ""}`
             : `經手 ${escapeHTML(tx.createdBy || "未知")}`);
-        const delBtn = (tx.projected || !canDeleteTx(tx)) ? `<span class="w-9 -mr-2 shrink-0" aria-hidden="true"></span>` : `
+        const delBtn = (tx.projected || !canDeleteTx(tx)) ? `<span class="w-11 -mr-3 shrink-0" aria-hidden="true"></span>` : `
               <button type="button" data-delete-tx="${escapeHTML(tx.id)}" aria-label="刪除這筆明細"
-                class="w-9 h-9 -mr-2 shrink-0 flex items-center justify-center text-[#9AA79F] hover:text-[#A8281E] rounded-lg transition-craft">
+                class="w-11 h-11 -mr-3 shrink-0 flex items-center justify-center text-[var(--muted)] hover:text-[var(--expense)] rounded-lg transition-craft">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
               </button>`;
 
@@ -1261,10 +1272,10 @@
             <div class="flex items-center gap-3 px-4 py-3">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="text-sm font-medium ${tx.projected ? "text-[#5F6D65]" : "text-[#1C2620]"} truncate">${escapeHTML(tx.note || tx.category)}</span>
+                  <span class="text-sm font-medium ${tx.projected ? "text-[var(--muted)]" : "text-[var(--ink)]"} truncate">${escapeHTML(tx.note || tx.category)}</span>
                   ${mark}
                 </div>
-                <div class="text-[11px] text-[#5F6D65] mt-1 flex flex-wrap gap-x-3">
+                <div class="text-xs text-[var(--muted)] mt-1 flex flex-wrap gap-x-3">
                   <span>${escapeHTML(tx.category)}</span>
                   <span>${who}</span>
                 </div>
@@ -1289,10 +1300,10 @@
         return `
           <section>
             <div class="flex items-baseline justify-between px-1 pb-1.5">
-              <h3 class="text-xs font-bold text-[#1C2620]">${dayLabel(g.date)}</h3>
-              <span class="num text-xs font-semibold text-[#5F6D65]">${fmtSigned(net)}</span>
+              <h3 class="text-xs font-bold text-[var(--ink)]">${dayLabel(g.date)}</h3>
+              <span class="num text-xs font-semibold text-[var(--muted)]">${fmtSigned(net)}</span>
             </div>
-            <div class="ledger-page bg-[#FBFCF8] rounded-xl border ${dashed ? "border-dashed border-[#B9C6B3]" : "border-[#D3DCCF]"}">
+            <div class="ledger-page bg-[var(--surface)] rounded-xl border ${dashed ? "border-dashed border-[var(--rule-strong)]" : "border-[var(--rule)]"}">
               ${g.items.map(rowHTML).join("")}
             </div>
           </section>`;
@@ -1302,13 +1313,13 @@
       if (filteredProjected.length) {
         const projTotal = filteredProjected.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
         html += `
-          <div class="pt-3 mt-1 border-t border-dashed border-[#B9C6B3]">
+          <div class="pt-3 mt-1 border-t border-dashed border-[var(--rule-strong)]">
             <div class="flex items-baseline justify-between px-1 pb-1.5">
-              <h3 class="text-xs font-bold text-[#1C2620]">預計固定攤提</h3>
-              <span class="num text-xs font-semibold text-[#5F6D65]">−${formatCurrency(projTotal)}</span>
+              <h3 class="text-xs font-bold text-[var(--ink)]">預計固定攤提</h3>
+              <span class="num text-xs font-semibold text-[var(--muted)]">−${formatCurrency(projTotal)}</span>
             </div>
-            <p class="px-1 pb-2 text-[11px] text-[#5F6D65]">到了這個月才會自動入帳，目前不算進上面的收支。</p>
-            <div class="ledger-page bg-[#FBFCF8]/60 rounded-xl border border-dashed border-[#B9C6B3]">
+            <p class="px-1 pb-2 text-xs text-[var(--muted)]">到了這個月才會自動入帳，目前不算進上面的收支。</p>
+            <div class="ledger-page bg-transparent rounded-xl border border-dashed border-[var(--rule-strong)]">
               ${filteredProjected.map(rowHTML).join("")}
             </div>
           </div>`;
@@ -1321,11 +1332,11 @@
       container.innerHTML = CATEGORIES[state.txType].map(cat => {
         const selected = state.selectedCategory === cat;
         const style = selected
-          ? "bg-[#1C2620] text-white border-[#1C2620]"
-          : "bg-[#EEF2EA] text-[#1C2620] border-[#D3DCCF] hover:bg-[#DDE5D8]";
+          ? "bg-[var(--ink)] text-[var(--on-ink)] border-[var(--ink)]"
+          : "bg-[var(--paper)] text-[var(--ink)] border-[var(--rule)] hover:bg-[var(--tint-hover)]";
         return `
           <button type="button" data-cat="${escapeHTML(cat)}"
-            class="cat-pill px-3 py-2 rounded-xl border text-xs font-semibold transition-craft active:scale-[0.97] ${style}">
+            class="cat-pill min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold transition-craft active:scale-[0.97] ${style}">
             ${escapeHTML(cat)}
           </button>
         `;
@@ -1343,7 +1354,7 @@
 
       if (state.amortizations.length === 0) {
         listEl.innerHTML = `
-          <div class="bg-[#FBFCF8] rounded-2xl p-6 text-center border border-[#D3DCCF] text-xs text-[#5F6D65]">
+          <div class="bg-[var(--surface)] rounded-2xl p-6 text-center border border-[var(--rule)] text-xs text-[var(--muted)]">
             ${state.amortLoaded ? "目前雲端尚未建立任何固定攤提規則" : "正在讀取雲端規則…"}
           </div>
         `;
@@ -1365,38 +1376,38 @@
         }
 
         const statusBadge = isActive
-          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#E3F0E7] text-[#17663F] border border-[#B7D5C1]">啟用中</span>`
-          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#E4EAE0] text-[#5F6D65] border border-[#D3DCCF]">已暫停</span>`;
+          ? `<span class="text-xs font-bold px-2 py-0.5 rounded bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">啟用中</span>`
+          : `<span class="text-xs font-bold px-2 py-0.5 rounded bg-[var(--tint)] text-[var(--muted)] border border-[var(--rule)]">已暫停</span>`;
 
         return `
-          <div class="bg-[#FBFCF8] rounded-2xl p-4 border border-[#D3DCCF] transition-craft ${isActive ? "" : "opacity-75"}">
+          <div class="bg-[var(--surface)] rounded-2xl p-4 border border-[var(--rule)] transition-craft ${isActive ? "" : "opacity-75"}">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <h4 class="text-sm font-bold text-[#1C2620] truncate">${escapeHTML(rule.title)}</h4>
+                  <h4 class="text-sm font-bold text-[var(--ink)] truncate">${escapeHTML(rule.title)}</h4>
                   ${statusBadge}
                 </div>
-                <p class="text-xs text-[#5F6D65] tabular-nums mt-1">
+                <p class="text-xs text-[var(--muted)] tabular-nums mt-1">
                   每月 ${escapeHTML(rule.dayOfMonth)} 號　${escapeHTML(rule.category)}
                 </p>
               </div>
               <div class="text-right tabular-nums shrink-0">
-                <div class="num text-base font-semibold text-[#A8281E]">−${formatCurrency(rule.amount)}</div>
-                <span class="text-[10px] text-[#5F6D65]">起於 ${escapeHTML(rule.startMonth)}</span>
+                <div class="num text-base font-semibold text-[var(--expense)]">−${formatCurrency(rule.amount)}</div>
+                <span class="text-xs text-[var(--muted)]">起於 ${escapeHTML(rule.startMonth)}</span>
               </div>
             </div>
 
-            <div class="mt-3 pt-3 border-t border-[#D3DCCF] flex items-center justify-between gap-2">
-              <span class="text-[11px] font-semibold text-[#1C2620] bg-[#EEF2EA] border border-[#D3DCCF] px-2.5 py-0.5 rounded-md tabular-nums">
+            <div class="mt-3 pt-3 border-t border-[var(--rule)] flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] px-2.5 py-0.5 rounded-md tabular-nums">
                 ${periodBadge}
               </span>
               <div class="flex items-center gap-1.5 ${state.isAdmin ? "" : "hidden"}">
                 <button type="button" data-toggle-amort="${escapeHTML(rule.id)}" data-active="${isActive}"
-                  class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#EEF2EA] hover:bg-[#DDE5D8] text-[#1C2620] border border-[#D3DCCF] transition-craft">
+                  class="min-h-[44px] px-4 rounded-lg text-xs font-semibold bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-[var(--ink)] border border-[var(--rule)] transition-craft">
                   ${isActive ? "暫停" : "恢復"}
                 </button>
                 <button type="button" data-delete-amort="${escapeHTML(rule.id)}" aria-label="刪除攤提規則"
-                  class="p-2 text-[#9AA79F] hover:text-[#A8281E] rounded-lg transition-craft">
+                  class="w-11 h-11 flex items-center justify-center text-[var(--muted)] hover:text-[var(--expense)] rounded-lg transition-craft">
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
                 </button>
               </div>
@@ -1544,8 +1555,8 @@
       state.filterType = btn.dataset.filter;
       document.querySelectorAll(".filter-btn").forEach(b => {
         b.className = b === btn
-          ? "filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[#1C2620] text-white border border-[#1C2620] transition-craft shrink-0"
-          : "filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-[#FBFCF8] text-[#5F6D65] border border-[#D3DCCF] hover:text-[#1C2620] transition-craft shrink-0";
+          ? "filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0"
+          : "filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0";
       });
       renderOverview();
     });
@@ -1553,16 +1564,16 @@
     document.getElementById("btn-type-expense").addEventListener("click", () => {
       state.txType = "expense";
       state.selectedCategory = CATEGORIES.expense[0];
-      document.getElementById("btn-type-expense").className = "py-2.5 rounded-lg text-xs font-bold bg-[#A8281E] text-white transition-craft";
-      document.getElementById("btn-type-income").className = "py-2.5 rounded-lg text-xs font-bold text-[#5F6D65] hover:text-[#1C2620] transition-craft";
+      document.getElementById("btn-type-expense").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[#A8281E] text-white transition-craft";
+      document.getElementById("btn-type-income").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft";
       renderCategoryPills();
     });
 
     document.getElementById("btn-type-income").addEventListener("click", () => {
       state.txType = "income";
       state.selectedCategory = CATEGORIES.income[0];
-      document.getElementById("btn-type-income").className = "py-2.5 rounded-lg text-xs font-bold bg-[#17663F] text-white transition-craft";
-      document.getElementById("btn-type-expense").className = "py-2.5 rounded-lg text-xs font-bold text-[#5F6D65] hover:text-[#1C2620] transition-craft";
+      document.getElementById("btn-type-income").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[#17663F] text-white transition-craft";
+      document.getElementById("btn-type-expense").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft";
       renderCategoryPills();
     });
 
