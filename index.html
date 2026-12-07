@@ -505,6 +505,26 @@
           </button>
         </div>
 
+        <!-- 管理員專用：刪除紀錄（可還原） -->
+        <div id="admin-trash-card" class="hidden bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3">
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 class="text-base font-bold text-[var(--ink)]">刪除紀錄</h2>
+            <span id="trash-count" class="text-xs text-[var(--muted)] tabular-nums">0 筆</span>
+          </div>
+          <p class="text-xs text-[var(--muted)] leading-relaxed">刪除的帳不會真的消失，會留在這裡。可以看到是誰、用哪台裝置、什麼時候刪的，也可以還原。</p>
+          <div id="trash-list" class="space-y-2"></div>
+        </div>
+
+        <!-- 管理員專用：裝置與使用過的名字 -->
+        <div id="admin-device-card" class="hidden bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3">
+          <div class="flex items-baseline justify-between gap-2">
+            <h2 class="text-base font-bold text-[var(--ink)]">裝置與使用過的名字</h2>
+            <span id="device-count" class="text-xs text-[var(--muted)] tabular-nums">0 台</span>
+          </div>
+          <p class="text-xs text-[var(--muted)] leading-relaxed">每台手機或電腦第一次打開帳本時會得到一個編號。同一台裝置用過不只一個名字，就會標出來，可能是借用或冒用。清除瀏覽器資料會讓編號重新產生，所以只能當參考。</p>
+          <div id="device-list" class="space-y-2"></div>
+        </div>
+
         <!-- 雲端連線與健康檢查狀態 -->
         <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3.5">
           <div class="flex items-center justify-between">
@@ -530,7 +550,7 @@
               <span id="settings-operator" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">雲端收支總筆數（不含作廢）</span>
+              <span class="text-[var(--muted)]">雲端收支總筆數（不含已刪除）</span>
               <span id="settings-total-tx" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 筆</span>
             </div>
             <div class="flex justify-between items-center">
@@ -590,7 +610,8 @@
       onSnapshot,
       runTransaction,
       query,
-      limit
+      limit,
+      orderBy
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     import {
       getAuth,
@@ -646,6 +667,28 @@
     const TX_COL = "company_transactions";
     const AMORT_COL = "company_amortizations";
     const MAX_CATCHUP_MONTHS = 360;
+    const ACCESS_COL = "access_log";
+    const DEVICE_KEY = "company_ledger_801d1_device";
+
+    // 每台裝置一個隨機編號（存在瀏覽器裡），加上看得懂的裝置描述，用來追查誰做了什麼
+    function describeDevice() {
+      const ua = navigator.userAgent || "";
+      const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+        : /Windows/.test(ua) ? "Windows" : /Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "其他裝置";
+      const br = /Line\//.test(ua) ? "LINE" : /EdgA?\//.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung"
+        : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "瀏覽器";
+      return `${os} ${br}`;
+    }
+    function getDevice() {
+      let id = "";
+      try { id = localStorage.getItem(DEVICE_KEY) || ""; } catch {}
+      if (!/^dev_[a-z0-9]{8}$/.test(id)) {
+        id = "dev_" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+        try { localStorage.setItem(DEVICE_KEY, id); } catch {}
+      }
+      return { id, label: `${describeDevice()}（${id.slice(4, 8)}）` };
+    }
+    const DEVICE = getDevice();
 
     const state = {
       operatorName: "",
@@ -669,7 +712,9 @@
       loggingIn: false,
       unsubTx: null,
       unsubAmort: null,
-      inApp: false
+      inApp: false,
+      accessLog: [],
+      unsubAccess: null
     };
 
     // =========================================================================
@@ -862,6 +907,8 @@
           month: monthKey,
           createdBy: "系統自動攤提",
           postedBy: state.operatorName || "-",
+          createdDevice: DEVICE.id,
+          createdDeviceLabel: DEVICE.label,
           createdAt: Date.now(),
           isAutoAmortization: true,
           amortizationId: rule.id
@@ -965,13 +1012,14 @@
           snapshotStatus(snapshot);
           state.allTxDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
           state.txIdSet = new Set(state.allTxDocs.map(t => t.id));
-          state.transactions = state.allTxDocs.filter(t => !t.voided);
+          state.transactions = state.allTxDocs.filter(t => !t.voided && !t.deleted);
           const firstServerLoad = !state.txFromServer && !snapshot.metadata.fromCache;
           state.txLoaded = true;
           if (!snapshot.metadata.fromCache) state.txFromServer = true;
           renderOverview();
           renderAmortizations();
           updateSettingsStats();
+          renderAdminAudit();
           if (firstServerLoad) runAmortizationCatchUp(true);
         },
         (err) => {
@@ -981,7 +1029,30 @@
       );
     }
 
+    function startAccessLogListener() {
+      if (!state.isAdmin || state.unsubAccess) return;
+      state.unsubAccess = onSnapshot(
+        query(collection(db, ACCESS_COL), orderBy("at", "desc"), limit(500)),
+        (snapshot) => {
+          state.accessLog = snapshot.docs.map(d => d.data());
+          renderAdminAudit();
+        },
+        (err) => console.error("讀取登入紀錄失敗:", err)
+      );
+    }
+
+    // 每次登入記一筆（只能新增，任何人都不能改或刪），管理員可以看
+    async function writeAccessLog(name) {
+      try {
+        const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        await setDoc(doc(db, ACCESS_COL, id), {
+          id, name, at: Date.now(), deviceId: DEVICE.id, deviceLabel: DEVICE.label, role: state.isAdmin ? "admin" : "staff"
+        });
+      } catch (err) { console.error("寫入登入紀錄失敗:", err); }
+    }
+
     function stopFirestoreListeners() {
+      if (state.unsubAccess) { state.unsubAccess(); state.unsubAccess = null; }
       if (state.unsubTx) { state.unsubTx(); state.unsubTx = null; }
       if (state.unsubAmort) { state.unsubAmort(); state.unsubAmort = null; }
       state.txLoaded = false;
@@ -1022,6 +1093,7 @@
       renderCategoryPills();
       renderOverview();
       startFirestoreListeners();
+      startAccessLogListener();
     }
 
     async function logoutApp() {
@@ -1047,6 +1119,8 @@
       document.getElementById("settings-role").textContent = state.isAdmin ? "管理員" : "一般成員";
       document.getElementById("amort-form-card").classList.toggle("hidden", !state.isAdmin);
       document.getElementById("amort-admin-notice").classList.toggle("hidden", state.isAdmin);
+      document.getElementById("admin-trash-card").classList.toggle("hidden", !state.isAdmin);
+      document.getElementById("admin-device-card").classList.toggle("hidden", !state.isAdmin);
     }
 
     function setLoginRole(role) {
@@ -1417,6 +1491,91 @@
       }).join("");
     }
 
+    function fmtTime(ms) {
+      if (!ms) return "時間不明";
+      const d = new Date(Number(ms));
+      return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+
+    function renderAdminAudit() {
+      if (!state.isAdmin) return;
+
+      // ---- 刪除紀錄 ----
+      const trash = state.allTxDocs
+        .filter(t => t.deleted || t.voided)
+        .map(t => ({ ...t, _at: t.deletedAt || t.voidedAt || 0, _by: t.deletedBy || t.voidedBy || "未知",
+                     _dev: t.deletedDeviceLabel || t.voidedDeviceLabel || "未記錄裝置" }))
+        .sort((a, b) => b._at - a._at);
+      document.getElementById("trash-count").textContent = `${trash.length} 筆`;
+      document.getElementById("trash-list").innerHTML = trash.length === 0
+        ? `<p class="text-xs text-[var(--muted)] py-2">目前沒有刪除的帳。</p>`
+        : trash.slice(0, 100).map(t => {
+            const sign = t.type === "income" ? "+" : "−";
+            const color = t.type === "income" ? "text-[var(--income)]" : "text-[var(--expense)]";
+            const owner = t.isAutoAmortization ? "系統自動攤提" : (t.createdBy || "未知");
+            const crossUser = !t.isAutoAmortization && t.createdBy && t._by !== t.createdBy && t._by !== "管理員";
+            return `
+              <div class="rounded-xl border ${crossUser ? "border-[var(--expense)]" : "border-[var(--rule)]"} px-3.5 py-3">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium text-[var(--ink)] truncate">${escapeHTML(t.note || t.category)}</div>
+                    <div class="text-xs text-[var(--muted)] mt-0.5">${escapeHTML(t.date)}　原經手 ${escapeHTML(owner)}</div>
+                  </div>
+                  <span class="num text-base font-semibold ${color} shrink-0">${sign}${formatCurrency(t.amount)}</span>
+                </div>
+                <div class="mt-2 pt-2 border-t border-[var(--rule)] flex items-center justify-between gap-3">
+                  <div class="text-xs leading-relaxed">
+                    <div class="text-[var(--ink)]"><strong>${escapeHTML(t._by)}</strong> ${t.voided ? "作廢" : "刪除"}於 ${fmtTime(t._at)}</div>
+                    <div class="text-[var(--muted)]">${escapeHTML(t._dev)}</div>
+                    ${crossUser ? `<div class="text-[var(--expense)] font-bold mt-0.5">刪的是別人記的帳</div>` : ""}
+                  </div>
+                  <button type="button" data-restore-tx="${escapeHTML(t.id)}"
+                    class="min-h-[44px] px-4 shrink-0 rounded-lg text-xs font-semibold bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-[var(--ink)] border border-[var(--rule)] transition-craft">還原</button>
+                </div>
+              </div>`;
+          }).join("");
+
+      // ---- 裝置與名字：合併登入紀錄、新增、刪除三種來源 ----
+      const devices = new Map();
+      const touch = (id, label, name, at, action) => {
+        if (!id || !name || name === "系統自動攤提") return;
+        if (!devices.has(id)) devices.set(id, { id, label: label || id, names: new Map(), last: 0 });
+        const d = devices.get(id);
+        if (label) d.label = label;
+        const n = d.names.get(name) || { count: 0, last: 0 };
+        n.count++; n.last = Math.max(n.last, at || 0);
+        d.names.set(name, n);
+        d.last = Math.max(d.last, at || 0);
+      };
+      state.accessLog.forEach(l => touch(l.deviceId, l.deviceLabel, l.name, l.at));
+      state.allTxDocs.forEach(t => {
+        if (!t.isAutoAmortization) touch(t.createdDevice, t.createdDeviceLabel, t.createdBy, t.createdAt);
+        touch(t.deletedDevice, t.deletedDeviceLabel, t.deletedBy, t.deletedAt);
+        touch(t.voidedDevice, t.voidedDeviceLabel, t.voidedBy, t.voidedAt);
+      });
+      const staffCount = d => [...d.names.keys()].filter(n => n !== ADMIN_NAME).length;
+      const list = [...devices.values()].sort((a, b) => (staffCount(b) > 1) - (staffCount(a) > 1) || b.last - a.last);
+      document.getElementById("device-count").textContent = `${list.length} 台`;
+      document.getElementById("device-list").innerHTML = list.length === 0
+        ? `<p class="text-xs text-[var(--muted)] py-2">還沒有紀錄。之後每次登入、記帳、刪除都會記下是哪台裝置。</p>`
+        : list.map(d => {
+            // 管理員在別人手機上登入不算冒用，只計一般成員的名字
+            const staffNames = [...d.names.keys()].filter(n => n !== ADMIN_NAME);
+            const multi = staffNames.length > 1;
+            const names = [...d.names.entries()].sort((a, b) => b[1].last - a[1].last)
+              .map(([n, v]) => `<span class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-[var(--paper)] border border-[var(--rule)] text-xs"><strong class="text-[var(--ink)]">${escapeHTML(n)}</strong><span class="text-[var(--muted)] tabular-nums">${v.count} 次</span></span>`).join("");
+            return `
+              <div class="rounded-xl border ${multi ? "border-[var(--expense)]" : "border-[var(--rule)]"} px-3.5 py-3">
+                <div class="flex items-baseline justify-between gap-2">
+                  <span class="text-sm font-medium text-[var(--ink)]">${escapeHTML(d.label)}${d.id === DEVICE.id ? "　這台" : ""}</span>
+                  <span class="text-xs text-[var(--muted)] shrink-0">最近 ${fmtTime(d.last)}</span>
+                </div>
+                ${multi ? `<div class="text-xs font-bold text-[var(--expense)] mt-1">這台裝置用過 ${staffNames.length} 個成員名字</div>` : ""}
+                <div class="flex flex-wrap gap-1.5 mt-2">${names}</div>
+              </div>`;
+          }).join("");
+    }
+
     function updateSettingsStats() {
       document.getElementById("settings-total-tx").textContent = `${state.transactions.length} 筆`;
       document.getElementById("settings-total-amort").textContent = `${state.amortizations.length} 項`;
@@ -1488,6 +1647,7 @@
         if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
         errorEl.textContent = "";
         enterApp(operator, wantAdmin);
+        writeAccessLog(operator);
         return;
       }
 
@@ -1505,11 +1665,13 @@
           state.isAdmin = true;
           saveSession(ADMIN_NAME);
           enterApp(ADMIN_NAME, true);
+          writeAccessLog(ADMIN_NAME);
         } else {
           await signInWithEmailAndPassword(auth, COMPANY_LOGIN_EMAIL, pwd);
           state.isAdmin = false;
           saveSession(operator);
           enterApp(operator, false);
+          writeAccessLog(operator);
         }
       } catch (err) {
         console.error(err);
@@ -1609,6 +1771,8 @@
           month: date.slice(0, 7),
           createdBy: state.operatorName,
           createdAt: Date.now(),
+          createdDevice: DEVICE.id,
+          createdDeviceLabel: DEVICE.label,
           isAutoAmortization: false
         });
 
@@ -1628,7 +1792,7 @@
       }
     });
 
-    // 刪除明細：一般明細直接刪除；自動攤提改為作廢（避免被引擎補回）
+    // 刪除明細：一律只做標記（軟刪除），保留誰、哪台裝置、何時刪除；自動攤提為作廢
     document.getElementById("transaction-list").addEventListener("click", (e) => {
       const delBtn = e.target.closest("[data-delete-tx]");
       if (!delBtn) return;
@@ -1640,7 +1804,10 @@
       if (tx.isAutoAmortization) {
         showConfirm("作廢自動攤提", "這筆是自動攤提。作廢後會從帳本與統計中移除，且本月不會再自動補扣。確定要作廢嗎？", async () => {
           try {
-            await updateDoc(doc(db, TX_COL, txId), { voided: true, voidedBy: state.operatorName, voidedAt: Date.now() });
+            await updateDoc(doc(db, TX_COL, txId), {
+              voided: true, voidedBy: state.operatorName, voidedAt: Date.now(),
+              voidedDevice: DEVICE.id, voidedDeviceLabel: DEVICE.label
+            });
             showToast("已作廢該筆自動攤提", "info");
           } catch (err) {
             console.error(err);
@@ -1650,10 +1817,13 @@
         return;
       }
 
-      showConfirm("刪除明細", "確定要從團隊帳本中刪除這筆紀錄嗎？（所有成員畫面將同步移除）", async () => {
+      showConfirm("刪除明細", "確定要刪除這筆嗎？刪除後所有人的畫面都會移除，管理員可以在「刪除紀錄」看到並還原。", async () => {
         try {
-          await deleteDoc(doc(db, TX_COL, txId));
-          showToast("已從雲端刪除明細", "info");
+          await updateDoc(doc(db, TX_COL, txId), {
+            deleted: true, deletedBy: state.operatorName, deletedAt: Date.now(),
+            deletedDevice: DEVICE.id, deletedDeviceLabel: DEVICE.label
+          });
+          showToast("已刪除", "info");
         } catch (err) {
           console.error(err);
           showToast(`刪除失敗${permissionHint(err)}`, "error");
@@ -1749,6 +1919,25 @@
           }
         });
       }
+    });
+
+    document.getElementById("trash-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-restore-tx]");
+      if (!btn || !state.isAdmin) return;
+      const txId = btn.dataset.restoreTx;
+      const t = state.allTxDocs.find(x => x.id === txId);
+      if (!t) return;
+      showConfirm("還原這筆帳", "還原後會重新出現在帳本與統計裡。", async () => {
+        try {
+          await updateDoc(doc(db, TX_COL, txId), t.voided
+            ? { voided: false, restoredBy: ADMIN_NAME, restoredAt: Date.now() }
+            : { deleted: false, restoredBy: ADMIN_NAME, restoredAt: Date.now() });
+          showToast("已還原", "success");
+        } catch (err) {
+          console.error(err);
+          showToast(`還原失敗${permissionHint(err)}`, "error");
+        }
+      });
     });
 
     document.getElementById("btn-export-month-csv").addEventListener("click", () => downloadCSV(true));
