@@ -96,14 +96,18 @@
 
       <h1 class="text-xl font-bold tracking-tight text-[#18181B]">團隊帳本登入</h1>
       <p class="text-xs text-[#71717A] mt-1.5 leading-relaxed">
-        請輸入公司通行密碼與您的姓名，每筆收支將自動標記經手人以便團隊即時對帳。
+        請選擇經手人並輸入公司通行密碼，每筆收支都會自動標記經手人，方便團隊即時對帳。
       </p>
 
       <form id="login-form" class="mt-6 space-y-4">
         <div>
-          <label for="login-operator" class="block text-xs font-semibold text-[#71717A] mb-1.5">您的姓名 / 部門（經手人標記）</label>
-          <input type="text" id="login-operator" required maxlength="24" placeholder="例如：王小明 / 會計部"
-            class="w-full px-3.5 py-3 text-sm font-medium text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+          <label for="login-operator" class="block text-xs font-semibold text-[#71717A] mb-1.5">經手人</label>
+          <div class="relative">
+            <select id="login-operator" required
+              class="appearance-none w-full pl-3.5 pr-10 py-3 text-sm font-medium text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white disabled:text-[#18181B] disabled:opacity-100 transition-craft">
+            </select>
+            <svg id="login-operator-chevron" class="w-4 h-4 text-[#71717A] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </div>
         </div>
 
         <div>
@@ -564,6 +568,9 @@
     // 網頁透過讀取 admin_probe 集合來判斷目前登入者是否為管理員。
     const STAFF_DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;            // 一般成員可刪除自己剛記的明細的時限（須與規則檔一致）
     const COMPANY_NAME = "公司雲端協作帳本";
+    const STAFF_NAMES = ["總務", "人資", "主任"];   // 一般成員登入時的經手人選單（要增減直接改這裡）
+    const ADMIN_NAME = "管理員";                     // 管理員登入時固定的經手人名稱
+    const LAST_STAFF_KEY = "company_ledger_801d1_last_staff";
 
     const firebaseConfig = {
       apiKey: "AIzaSyCGKhVVuBm7soiKh_rGMFYmsCuLuaR6Q60",
@@ -977,6 +984,9 @@
       state.operatorName = "";
       state.allTxDocs = []; state.transactions = []; state.txIdSet = new Set(); state.amortizations = [];
       document.getElementById("login-password").value = "";
+      // 登出＝切換人員：清掉上次選的經手人，避免下一位沒注意就用錯名字記帳
+      try { localStorage.removeItem(LAST_STAFF_KEY); } catch {}
+      renderOperatorSelect(state.loginRole === "admin");
       document.getElementById("app-shell").classList.add("hidden");
       document.getElementById("login-screen").classList.remove("hidden");
     }
@@ -1002,11 +1012,25 @@
       document.getElementById("login-google-note").classList.toggle("hidden", !isAdminRole);
       pwdInput.required = !isAdminRole;
       pwdInput.disabled = isAdminRole;
-      const opInput = document.getElementById("login-operator");
-      opInput.required = !isAdminRole;
-      opInput.placeholder = isAdminRole ? "留空則使用 Google 帳號名稱" : "例如：王小明 / 會計部";
+      renderOperatorSelect(role === "admin");
       document.getElementById("btn-login-text").textContent = isAdminRole ? "使用 Google 登入" : "進入公司帳本";
       document.getElementById("login-error").textContent = "";
+    }
+
+    // 經手人選單：管理員固定為「管理員」（同一個欄位、只是鎖住，避免版面跳動）；一般成員從清單選
+    function renderOperatorSelect(isAdminRole) {
+      const sel = document.getElementById("login-operator");
+      if (isAdminRole) {
+        sel.innerHTML = `<option value="${escapeHTML(ADMIN_NAME)}">${escapeHTML(ADMIN_NAME)}</option>`;
+        sel.disabled = true;
+      } else {
+        let last = "";
+        try { last = localStorage.getItem(LAST_STAFF_KEY) || ""; } catch {}
+        sel.innerHTML = `<option value="" disabled ${STAFF_NAMES.includes(last) ? "" : "selected"}>請選擇經手人</option>` +
+          STAFF_NAMES.map(n => `<option value="${escapeHTML(n)}" ${n === last ? "selected" : ""}>${escapeHTML(n)}</option>`).join("");
+        sel.disabled = false;
+      }
+      document.getElementById("login-operator-chevron").classList.toggle("invisible", isAdminRole);
     }
 
     // 一般成員：只能刪除 24 小時內新增的手動明細；管理員：都可以（自動攤提為作廢）
@@ -1360,13 +1384,15 @@
     // =========================================================================
     document.getElementById("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const operator = document.getElementById("login-operator").value.trim();
+      const wantAdminRole = state.loginRole === "admin";
+      const operator = wantAdminRole ? ADMIN_NAME : document.getElementById("login-operator").value;
       const pwd = document.getElementById("login-password").value;
       const errorEl = document.getElementById("login-error");
       const btn = document.getElementById("btn-login");
 
       const wantAdmin = state.loginRole === "admin";
-      if (!operator && !(wantAdmin && AUTH_MODE === "firebase")) { errorEl.textContent = "請輸入您的姓名或部門"; return; }
+      if (!wantAdmin && !STAFF_NAMES.includes(operator)) { errorEl.textContent = "請選擇經手人"; return; }
+      if (!wantAdmin) { try { localStorage.setItem(LAST_STAFF_KEY, operator); } catch {} }
 
       if (AUTH_MODE === "pin") {
         if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
@@ -1386,10 +1412,9 @@
             await signOut(auth);
             throw { code: "not-admin" };
           }
-          const name = operator || cred.user.displayName || "管理員";
           state.isAdmin = true;
-          saveSession(name);
-          enterApp(name, true);
+          saveSession(ADMIN_NAME);
+          enterApp(ADMIN_NAME, true);
         } else {
           await signInWithEmailAndPassword(auth, COMPANY_LOGIN_EMAIL, pwd);
           state.isAdmin = false;
@@ -1659,6 +1684,7 @@
     // =========================================================================
     // 啟動
     // =========================================================================
+    renderOperatorSelect(false);
     document.getElementById("login-company-name").textContent = COMPANY_NAME;
     document.getElementById("header-company-name").textContent = COMPANY_NAME;
     document.getElementById("amort-start-month").value = realNowMonthKey();
@@ -1667,8 +1693,9 @@
 
     const savedSession = readSession();
     if (AUTH_MODE === "pin") {
-      if (savedSession && savedSession.operatorName && savedSession.pin === String(COMPANY_PIN)) {
-        enterApp(savedSession.operatorName, !!savedSession.isAdmin);
+      if (savedSession && savedSession.pin === String(COMPANY_PIN)) {
+        if (savedSession.isAdmin) enterApp(ADMIN_NAME, true);
+        else if (STAFF_NAMES.includes(savedSession.operatorName)) enterApp(savedSession.operatorName, false);
       }
     } else {
       onAuthStateChanged(auth, async (user) => {
@@ -1681,8 +1708,9 @@
         const s = readSession();
         const isGoogle = user.providerData.some(p => p.providerId === "google.com");
         if (isGoogle && !isAdmin) { await signOut(auth); return; }
-        const name = (s && s.operatorName) || (isGoogle ? (user.displayName || "管理員") : "");
-        if (name) enterApp(name, isAdmin);
+        if (isAdmin) { enterApp(ADMIN_NAME, true); return; }
+        // 一般成員：本機記錄的經手人必須在目前選單中（舊版自行輸入的名字需重新登入選擇）
+        if (s && STAFF_NAMES.includes(s.operatorName)) enterApp(s.operatorName, false);
       });
     }
   </script>
