@@ -1,0 +1,1561 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>公司雲端協作記帳本</title>
+  <!-- 載入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 載入 Inter 與 Noto Sans TC 字體 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #F8F8F6;
+      --surface-card: #FFFFFF;
+      --border-hairline: #E5E5E0;
+      --text-main: #18181B;
+      --text-muted: #71717A;
+      --accent-income: #15803D;
+      --accent-expense: #B91C1C;
+      --accent-auto: #1D4ED8;
+    }
+
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-canvas);
+      color: var(--text-main);
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 強制等寬對齊數字，確保金額、統計與期數垂直精準對齊 */
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 細膩微互動過渡 */
+    .transition-craft {
+      transition: all 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* 隱藏原生數字輸入框上下箭頭 */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+
+    /* 隱藏橫向滾動條但保留滑動功能 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-zinc-200 selection:text-zinc-900">
+
+  <!-- ===================================================================== -->
+  <!-- 全域非侵入式通知提示 (Toast) 與確認對話框 (Custom Modal)              -->
+  <!-- ===================================================================== -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-2xl pointer-events-none flex flex-col items-center gap-2"></div>
+
+  <div id="confirm-modal" class="fixed inset-0 z-[70] bg-zinc-900/40 backdrop-blur-[2px] hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-xs w-full p-5 border border-[#E5E5E0]">
+      <h3 id="confirm-title" class="text-base font-bold text-[#18181B] mb-1.5">確認操作</h3>
+      <p id="confirm-message" class="text-sm text-[#71717A] mb-5 leading-relaxed">確定要執行此操作嗎？</p>
+      <div class="flex gap-2.5">
+        <button id="confirm-cancel-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-[#F8F8F6] hover:bg-zinc-200/70 text-[#18181B] text-sm font-semibold transition-craft active:scale-[0.98]">取消</button>
+        <button id="confirm-ok-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-[#B91C1C] hover:bg-red-800 text-white text-sm font-semibold transition-craft active:scale-[0.98]">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 畫面 1：公司通行密碼與經手人身分登入卡片                              -->
+  <!-- ===================================================================== -->
+  <div id="login-screen" class="min-h-screen flex flex-col items-center justify-center p-4 max-w-2xl mx-auto">
+    <div class="w-full max-w-[420px] bg-white rounded-2xl border border-[#E5E5E0] p-6 sm:p-7">
+      <!-- 頂部狀態標籤 -->
+      <div class="flex items-center justify-between mb-6">
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-[#18181B]"></span>
+          <span id="login-company-name" class="text-sm font-bold tracking-tight text-[#18181B]">公司雲端協作帳本</span>
+        </div>
+        <span id="login-mode-badge" class="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-1 rounded-full bg-zinc-100 border border-[#E5E5E0] text-[#71717A]">
+          <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+          <span id="login-mode-text">-</span>
+        </span>
+      </div>
+
+      <h1 class="text-xl font-bold tracking-tight text-[#18181B]">團隊帳本登入</h1>
+      <p class="text-xs text-[#71717A] mt-1.5 leading-relaxed">
+        請輸入公司通行密碼與您的姓名，每筆收支將自動標記經手人以便團隊即時對帳。
+      </p>
+
+      <form id="login-form" class="mt-6 space-y-4">
+        <div>
+          <label for="login-operator" class="block text-xs font-semibold text-[#71717A] mb-1.5">您的姓名 / 部門（經手人標記）</label>
+          <input type="text" id="login-operator" required maxlength="24" placeholder="例如：王小明 / 會計部"
+            class="w-full px-3.5 py-3 text-sm font-medium text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+        </div>
+
+        <div>
+          <label for="login-password" class="block text-xs font-semibold text-[#71717A] mb-1.5">公司通行密碼</label>
+          <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司通行密碼"
+            class="w-full px-3.5 py-3 text-sm font-medium text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+        </div>
+
+        <p id="login-error" class="text-xs font-medium text-[#B91C1C] min-h-[16px]"></p>
+
+        <button type="submit" id="btn-login" class="w-full py-3.5 bg-[#18181B] disabled:opacity-60 hover:bg-zinc-800 active:scale-[0.98] text-white text-sm font-bold rounded-xl transition-craft flex items-center justify-center gap-2">
+          <span>進入公司帳本</span>
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6"/></svg>
+        </button>
+      </form>
+    </div>
+
+    <p class="text-[11px] text-[#71717A] mt-5 text-center leading-relaxed max-w-[360px]">
+      已連線專案：<code class="px-1.5 py-0.5 bg-white border border-[#E5E5E0] rounded text-[#18181B]">company-ledger-801d1</code>
+    </p>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 畫面 2：主應用程式容器（登入後顯示）                                  -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="hidden max-w-2xl mx-auto min-h-screen bg-[#F8F8F6] sm:border-x border-[#E5E5E0] flex flex-col pb-24">
+
+    <!-- 頂部極簡狀態列 -->
+    <header class="sticky top-0 z-20 bg-[#F8F8F6]/95 backdrop-blur-sm border-b border-[#E5E5E0] px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <h1 id="header-company-name" class="text-base font-bold tracking-tight text-[#18181B] truncate">公司雲端協作帳本</h1>
+        </div>
+        <!-- 即時同步狀態膠囊 -->
+        <div id="sync-status-pill" class="inline-flex items-center gap-1.5 mt-0.5 text-[11px] font-medium text-[#71717A]">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-[#15803D] animate-pulse"></span>
+          <span id="sync-text">雲端即時同步中</span>
+        </div>
+      </div>
+
+      <!-- 經手人標記與切換/登出按鈕 -->
+      <button id="btn-logout-switch" type="button" title="切換人員或登出"
+        class="shrink-0 px-3 py-1.5 rounded-xl bg-white border border-[#E5E5E0] hover:bg-zinc-100 active:scale-[0.98] text-xs font-semibold text-[#18181B] flex items-center gap-1.5 transition-craft">
+        <span class="w-2 h-2 rounded-full bg-[#15803D]"></span>
+        <span id="header-operator-name" class="max-w-[110px] truncate">經手人</span>
+        <svg class="w-3.5 h-3.5 text-[#71717A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+      </button>
+    </header>
+
+    <!-- 雲端權限或網路錯誤警告橫幅 -->
+    <div id="firestore-error-banner" class="hidden mx-4 sm:mx-6 mt-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-[#B91C1C] leading-relaxed">
+      <div class="font-bold mb-1">⚠️ 雲端資料庫連線受阻</div>
+      <p id="firestore-error-msg">無法讀取或寫入 Firestore 資料。若距離建立資料庫已超過 30 天，請前往 Firebase 控制台「Firestore Database → 規則」將讀寫權限延長或更新。</p>
+    </div>
+
+    <!-- 主要內容區塊 -->
+    <main class="flex-1 px-4 sm:px-6 pt-4">
+
+      <!-- ================================================================= -->
+      <!-- 分頁 1：總覽明細 (Overview)                                        -->
+      <!-- ================================================================= -->
+      <section id="tab-overview" class="space-y-4">
+
+        <!-- 月份選擇器 -->
+        <div class="bg-white rounded-2xl p-1.5 border border-[#E5E5E0] flex items-center justify-between">
+          <button id="btn-prev-month" type="button" aria-label="上個月" class="p-2.5 rounded-xl hover:bg-[#F8F8F6] active:scale-[0.96] text-[#18181B] transition-craft">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <div class="text-center">
+            <span id="current-month-label" class="text-sm font-bold text-[#18181B] tabular-nums tracking-wide">2026年 12月</span>
+          </div>
+          <button id="btn-next-month" type="button" aria-label="下個月" class="p-2.5 rounded-xl hover:bg-[#F8F8F6] active:scale-[0.96] text-[#18181B] transition-craft">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <!-- 本月財務摘要卡片 -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0]">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-xs font-medium text-[#71717A]">本月結餘</span>
+            <span id="month-badge" class="text-[11px] font-medium text-[#71717A] bg-[#F8F8F6] border border-[#E5E5E0] px-2 py-0.5 rounded-md">當月統計</span>
+          </div>
+          <div id="summary-balance" class="text-3xl font-bold tracking-tight text-[#18181B] tabular-nums mb-5">$0</div>
+
+          <!-- 總收入與總支出雙欄 -->
+          <div class="grid grid-cols-2 gap-3 pt-4 border-t border-[#E5E5E0]">
+            <div>
+              <div class="flex items-center gap-1.5 text-xs font-medium text-[#71717A] mb-1">
+                <span class="w-2 h-2 rounded-full bg-[#15803D]"></span>
+                <span>總收入</span>
+              </div>
+              <div id="summary-income" class="text-lg sm:text-xl font-bold text-[#15803D] tabular-nums">$0</div>
+            </div>
+            <div class="border-l border-[#E5E5E0] pl-3 sm:pl-4">
+              <div class="flex items-center gap-1.5 text-xs font-medium text-[#71717A] mb-1">
+                <span class="w-2 h-2 rounded-full bg-[#B91C1C]"></span>
+                <span>總支出</span>
+              </div>
+              <div id="summary-expense" class="text-lg sm:text-xl font-bold text-[#B91C1C] tabular-nums">$0</div>
+            </div>
+          </div>
+
+          <!-- 固定攤提佔比進度條 -->
+          <div class="mt-5 pt-4 border-t border-[#E5E5E0]">
+            <div class="flex items-center justify-between text-[11px] font-medium text-[#71717A] mb-2">
+              <span>固定攤提佔比（固定攤提 vs 一般變動支出）</span>
+              <span id="expense-ratio-text" class="tabular-nums font-semibold text-[#18181B]">0% / 0%</span>
+            </div>
+            <div class="w-full h-2.5 bg-[#F8F8F6] rounded-full overflow-hidden flex border border-[#E5E5E0]">
+              <div id="bar-amortize" style="width: 0%" class="bg-[#18181B] h-full transition-craft"></div>
+              <div id="bar-variable" style="width: 0%" class="bg-[#B91C1C] h-full transition-craft"></div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] mt-2 tabular-nums">
+              <div class="flex items-center gap-1.5 text-[#71717A]">
+                <span class="w-2 h-2 rounded-xs bg-[#18181B]"></span>
+                <span>固定攤提：<strong id="summary-amortize-amt" class="text-[#18181B] font-semibold">$0</strong></span>
+              </div>
+              <div class="flex items-center gap-1.5 text-[#71717A]">
+                <span class="w-2 h-2 rounded-xs bg-[#B91C1C]"></span>
+                <span>一般支出：<strong id="summary-variable-amt" class="text-[#18181B] font-semibold">$0</strong></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 搜尋框與篩選膠囊列 -->
+        <div class="space-y-2.5 pt-1">
+          <div class="relative">
+            <svg class="w-4 h-4 text-[#71717A] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/></svg>
+            <input type="text" id="search-input" placeholder="搜尋備註、分類或經手人..."
+              class="w-full pl-9 pr-4 py-2.5 text-xs bg-white border border-[#E5E5E0] rounded-xl text-[#18181B] placeholder:text-[#71717A] focus:outline-none focus:border-[#18181B] transition-craft" />
+          </div>
+
+          <div class="flex items-center justify-between gap-2">
+            <div id="filter-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <button type="button" data-filter="all" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[#18181B] text-white border border-[#18181B] transition-craft shrink-0">全部</button>
+              <button type="button" data-filter="income" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white text-[#71717A] border border-[#E5E5E0] hover:text-[#18181B] transition-craft shrink-0">收入</button>
+              <button type="button" data-filter="expense" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white text-[#71717A] border border-[#E5E5E0] hover:text-[#18181B] transition-craft shrink-0">支出</button>
+              <button type="button" data-filter="auto" class="filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white text-[#71717A] border border-[#E5E5E0] hover:text-[#18181B] transition-craft shrink-0">自動攤提</button>
+            </div>
+            <span id="transaction-count" class="text-xs text-[#71717A] tabular-nums shrink-0">0 筆</span>
+          </div>
+        </div>
+
+        <!-- 明細清單 -->
+        <div id="transaction-list" class="space-y-2">
+          <!-- 動態渲染交易明細 -->
+        </div>
+
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- 分頁 2：快速記一筆 (Quick Add)                                     -->
+      <!-- ================================================================= -->
+      <section id="tab-add" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0]">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-base font-bold text-[#18181B]">新增公司收支</h2>
+            <span class="text-[11px] font-medium text-[#71717A] bg-[#F8F8F6] border border-[#E5E5E0] px-2.5 py-1 rounded-lg">
+              經手人：<strong id="add-operator-badge" class="text-[#18181B]">-</strong>
+            </span>
+          </div>
+
+          <!-- 支出 / 收入 切換開關 -->
+          <div class="grid grid-cols-2 gap-1.5 p-1 bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl mb-5">
+            <button type="button" id="btn-type-expense" class="py-2.5 rounded-lg text-xs font-bold bg-[#B91C1C] text-white transition-craft">
+              支出
+            </button>
+            <button type="button" id="btn-type-income" class="py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft">
+              收入
+            </button>
+          </div>
+
+          <form id="tx-form" class="space-y-4">
+            <!-- 大字體金額輸入 -->
+            <div>
+              <label for="tx-amount" class="block text-xs font-semibold text-[#71717A] mb-1.5">金額 (TWD)</label>
+              <div class="relative">
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-bold text-[#71717A]">$</span>
+                <input type="number" id="tx-amount" inputmode="decimal" step="any" min="1" required placeholder="0"
+                  class="w-full pl-9 pr-4 py-3 text-2xl font-bold text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+            </div>
+
+            <!-- 常用公司分類快選標籤 -->
+            <div>
+              <label class="block text-xs font-semibold text-[#71717A] mb-2">會計分類</label>
+              <div id="category-pills" class="flex flex-wrap gap-2">
+                <!-- 動態渲染分類標籤 -->
+              </div>
+            </div>
+
+            <!-- 日期與備註 -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div>
+                <label for="tx-date" class="block text-xs font-semibold text-[#71717A] mb-1.5">入帳日期</label>
+                <input type="date" id="tx-date" required
+                  class="w-full px-3.5 py-2.5 text-sm font-medium text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+              <div>
+                <label for="tx-note" class="block text-xs font-semibold text-[#71717A] mb-1.5">摘要 / 備註說明</label>
+                <input type="text" id="tx-note" required placeholder="例如：A專案款項、影印紙採購..."
+                  class="w-full px-3.5 py-2.5 text-sm text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+            </div>
+
+            <button type="submit" id="btn-submit-tx" class="w-full py-3.5 mt-2 bg-[#18181B] hover:bg-zinc-800 active:scale-[0.98] text-white font-bold text-sm rounded-xl transition-craft flex items-center justify-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+              <span>儲存並同步至雲端</span>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- 分頁 3：每月固定攤提設定 (Amortization Engine)                     -->
+      <!-- ================================================================= -->
+      <section id="tab-amortization" class="hidden space-y-4">
+
+        <!-- 引擎防重複機制說明 -->
+        <div class="bg-white rounded-2xl p-4 border border-[#E5E5E0] flex items-start gap-3">
+          <div class="p-2 rounded-xl bg-zinc-100 text-[#18181B] shrink-0 mt-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          </div>
+          <div>
+            <h3 class="text-xs font-bold text-[#18181B]">每月固定攤提自動扣款（多人併發防重複）</h3>
+            <p class="text-xs text-[#71717A] mt-1 leading-relaxed">
+              設定辦公室租金、雲端伺服器或設備分期付款後，任一團隊成員開啟當月帳本即自動入帳；系統以固定規則單號寫入雲端，多人同時開啟絕不重複扣款。
+            </p>
+          </div>
+        </div>
+
+        <!-- 新增固定攤提表單 -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0]">
+          <h2 class="text-base font-bold text-[#18181B] mb-3.5">新增固定攤提規則</h2>
+
+          <form id="amort-form" class="space-y-3.5">
+            <div>
+              <label for="amort-title" class="block text-xs font-semibold text-[#71717A] mb-1">攤提項目名稱</label>
+              <input type="text" id="amort-title" required placeholder="例如：辦公室租金、雲端伺服器、設備分期付款"
+                class="w-full px-3.5 py-2.5 text-sm text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="amort-amount" class="block text-xs font-semibold text-[#71717A] mb-1">每月扣款金額 ($)</label>
+                <input type="number" id="amort-amount" inputmode="decimal" min="1" required placeholder="15000"
+                  class="w-full px-3.5 py-2.5 text-sm font-bold text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+              <div>
+                <label for="amort-category" class="block text-xs font-semibold text-[#71717A] mb-1">會計分類</label>
+                <select id="amort-category" class="w-full px-3 py-2.5 text-sm text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft">
+                  <!-- 動態填入支出分類 -->
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2.5">
+              <div>
+                <label for="amort-start-month" class="block text-xs font-semibold text-[#71717A] mb-1">起始月份</label>
+                <input type="month" id="amort-start-month" required
+                  class="w-full px-2.5 py-2.5 text-xs font-medium text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+              <div>
+                <label for="amort-day" class="block text-xs font-semibold text-[#71717A] mb-1">扣款日 (1~28)</label>
+                <input type="number" id="amort-day" min="1" max="28" value="5" required
+                  class="w-full px-3 py-2.5 text-sm text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+              <div>
+                <label for="amort-months" class="block text-xs font-semibold text-[#71717A] mb-1">總期數 (0=永久)</label>
+                <input type="number" id="amort-months" min="0" max="360" value="0" required
+                  class="w-full px-3 py-2.5 text-sm text-[#18181B] tabular-nums bg-[#F8F8F6] border border-[#E5E5E0] rounded-xl focus:outline-none focus:border-[#18181B] focus:bg-white transition-craft" />
+              </div>
+            </div>
+
+            <p class="text-[11px] text-[#71717A]">
+              註：總期數填寫 <strong class="text-[#18181B]">0</strong> 代表永久固定支出；填寫如 <strong class="text-[#18181B]">12</strong> 則自動計算已扣期數，期滿自動停止。
+            </p>
+
+            <button type="submit" id="btn-submit-amort" class="w-full py-3 bg-[#18181B] hover:bg-zinc-800 active:scale-[0.98] text-white font-bold text-xs rounded-xl transition-craft flex items-center justify-center gap-1.5">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+              <span>建立固定攤提規則</span>
+            </button>
+          </form>
+        </div>
+
+        <!-- 已建立的固定攤提規則列表 -->
+        <div class="pt-1">
+          <div class="flex items-center justify-between px-0.5 mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-[#71717A]">雲端固定攤提規則</h3>
+            <span id="amort-count" class="text-xs text-[#71717A] tabular-nums">0 項</span>
+          </div>
+          <div id="amort-list" class="space-y-2.5">
+            <!-- 動態渲染攤提卡片 -->
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ================================================================= -->
+      <!-- 分頁 4：會計對帳匯出與設定 (Export & Settings)                      -->
+      <!-- ================================================================= -->
+      <section id="tab-export" class="hidden space-y-4">
+
+        <!-- CSV 會計對帳匯出 -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0] space-y-3">
+          <div>
+            <h2 class="text-base font-bold text-[#18181B]">匯出本月會計對帳 CSV</h2>
+            <p class="text-xs text-[#71717A] mt-1 leading-relaxed">
+              匯出檔案已內建 UTF-8 BOM 編碼，Excel 或 Numbers 直接開啟繁體中文完全不亂碼。
+            </p>
+          </div>
+
+          <button id="btn-export-month-csv" type="button" class="w-full py-3.5 px-4 bg-[#18181B] hover:bg-zinc-800 active:scale-[0.98] text-white font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span id="export-month-btn-text">匯出本月會計對帳 CSV</span>
+          </button>
+
+          <button id="btn-export-all-csv" type="button" class="w-full py-3 px-4 bg-[#F8F8F6] hover:bg-zinc-200/70 active:scale-[0.98] text-[#18181B] border border-[#E5E5E0] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
+            <svg class="w-4 h-4 text-[#71717A]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <span>匯出全部歷史帳目 (CSV)</span>
+          </button>
+        </div>
+
+        <!-- 雲端連線與健康檢查狀態 -->
+        <div class="bg-white rounded-2xl p-5 border border-[#E5E5E0] space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-[#18181B]">雲端資料庫健康檢查</h2>
+            <span id="health-status-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200">連線正常</span>
+          </div>
+
+          <div class="bg-[#F8F8F6] rounded-xl p-3.5 border border-[#E5E5E0] space-y-2.5 text-xs">
+            <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">Firebase 專案 ID</span>
+              <span class="font-mono font-bold text-[#18181B]">company-ledger-801d1</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">驗證模式</span>
+              <span id="settings-auth-mode" class="font-bold text-[#18181B]">-</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">當前登入經手人</span>
+              <span id="settings-operator" class="font-bold text-[#18181B]">-</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">雲端收支總筆數（不含作廢）</span>
+              <span id="settings-total-tx" class="font-mono font-semibold text-[#18181B] tabular-nums">0 筆</span>
+            </div>
+            <div class="flex justify-between items-center">
+              <span class="text-[#71717A]">雲端攤提規則數</span>
+              <span id="settings-total-amort" class="font-mono font-semibold text-[#18181B] tabular-nums">0 項</span>
+            </div>
+          </div>
+
+          <button id="btn-health-check" type="button" class="w-full py-2.5 px-4 bg-white hover:bg-zinc-100 active:scale-[0.98] text-[#18181B] border border-[#E5E5E0] font-semibold text-xs rounded-xl transition-craft">
+            立即測試雲端讀取狀態
+          </button>
+        </div>
+
+      </section>
+
+    </main>
+
+    <!-- 底部固定導覽列 -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl bg-white/95 backdrop-blur-sm border-t border-[#E5E5E0] px-2 py-2 z-30 flex items-center justify-around">
+      <button type="button" data-tab="overview" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl text-[#18181B] font-bold transition-craft">
+        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+        <span class="text-[11px]">總覽明細</span>
+      </button>
+
+      <button type="button" data-tab="add" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl text-[#71717A] hover:text-[#18181B] font-medium transition-craft">
+        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <span class="text-[11px]">記一筆</span>
+      </button>
+
+      <button type="button" data-tab="amortization" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl text-[#71717A] hover:text-[#18181B] font-medium transition-craft">
+        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        <span class="text-[11px]">固定攤提</span>
+      </button>
+
+      <button type="button" data-tab="export" class="nav-btn flex flex-col items-center justify-center py-1.5 px-3 rounded-xl text-[#71717A] hover:text-[#18181B] font-medium transition-craft">
+        <svg class="w-5 h-5 mb-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+        <span class="text-[11px]">匯出與設定</span>
+      </button>
+    </nav>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 核心應用程式腳本 (Firebase v10.14.1 Modular CDN SDK)                  -->
+  <!-- ===================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getFirestore,
+      collection,
+      doc,
+      getDocs,
+      setDoc,
+      updateDoc,
+      deleteDoc,
+      onSnapshot,
+      runTransaction,
+      query,
+      limit
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+    import {
+      getAuth,
+      signInWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+    // =========================================================================
+    // ★ 設定區（部署前請確認） ★
+    // -------------------------------------------------------------------------
+    // AUTH_MODE：
+    //   "pin"      → 測試用。只在前端比對 COMPANY_PIN，Firestore 必須維持開放規則
+    //                （測試模式），任何拿到此網頁原始碼的人都能讀寫資料庫。
+    //   "firebase" → 正式用。以 Firebase Authentication 的「公司共用帳號」登入，
+    //                密碼不寫在程式碼裡，搭配 firestore.rules 才能真正擋住外人。
+    // =========================================================================
+    const AUTH_MODE = "firebase";
+    const COMPANY_PIN = "8888";                                  // 僅 pin 模式使用
+    const COMPANY_LOGIN_EMAIL = "ledger@company-ledger-801d1.app"; // 僅 firebase 模式使用（需與 Firebase 後台建立的帳號、規則檔一致）
+    const COMPANY_NAME = "公司雲端協作帳本";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCGKhVVuBm7soiKh_rGMFYmsCuLuaR6Q60",
+      authDomain: "company-ledger-801d1.firebaseapp.com",
+      projectId: "company-ledger-801d1",
+      storageBucket: "company-ledger-801d1.firebasestorage.app",
+      messagingSenderId: "205417375069",
+      appId: "1:205417375069:web:a622a5269fb29bb615b4b4"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const auth = AUTH_MODE === "firebase" ? getAuth(app) : null;
+
+    // =========================================================================
+    // 會計分類定義與全域狀態
+    // =========================================================================
+    const CATEGORIES = {
+      expense: ["餐費/交際", "辦公耗材", "交通差旅", "軟體訂閱", "租金水電", "薪資勞務", "其他"],
+      income: ["專案收入", "貨款收入", "顧問服務", "利息退稅", "其他"]
+    };
+
+    const SESSION_KEY = "company_ledger_801d1_session";
+    const TX_COL = "company_transactions";
+    const AMORT_COL = "company_amortizations";
+    const MAX_CATCHUP_MONTHS = 360;
+
+    const state = {
+      operatorName: "",
+      currentYear: new Date().getFullYear(),
+      currentMonth: new Date().getMonth() + 1,
+      activeTab: "overview",
+      filterType: "all",
+      searchQuery: "",
+      txType: "expense",
+      selectedCategory: CATEGORIES.expense[0],
+      allTxDocs: [],          // 含已作廢，用於防重複判斷
+      transactions: [],       // 不含已作廢，用於畫面、統計、匯出
+      txIdSet: new Set(),
+      amortizations: [],
+      txLoaded: false,
+      amortLoaded: false,
+      txFromServer: false,
+      amortFromServer: false,
+      unsubTx: null,
+      unsubAmort: null,
+      inApp: false
+    };
+
+    // =========================================================================
+    // 工具函式
+    // =========================================================================
+    function formatCurrency(num) {
+      return "$" + Math.round(Number(num) || 0).toLocaleString("zh-TW");
+    }
+
+    function getMonthKey(year, month) {
+      return `${year}-${String(month).padStart(2, "0")}`;
+    }
+
+    function realNowMonthKey() {
+      const now = new Date();
+      return getMonthKey(now.getFullYear(), now.getMonth() + 1);
+    }
+
+    function addMonths(monthKey, n) {
+      const [y, m] = monthKey.split("-").map(Number);
+      const idx = y * 12 + (m - 1) + n;
+      return getMonthKey(Math.floor(idx / 12), (idx % 12) + 1);
+    }
+
+    function getTodayString() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    }
+
+    function diffMonths(startMonthKey, targetMonthKey) {
+      const [sy, sm] = startMonthKey.split("-").map(Number);
+      const [ty, tm] = targetMonthKey.split("-").map(Number);
+      return (ty - sy) * 12 + (tm - sm);
+    }
+
+    function getValidDateInMonth(year, month, desiredDay) {
+      const maxDays = new Date(year, month, 0).getDate();
+      const day = Math.min(Math.max(1, Number(desiredDay) || 1), maxDays);
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
+    function escapeHTML(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function txMonthKey(tx) {
+      return tx.month || (tx.date ? tx.date.slice(0, 7) : "");
+    }
+
+    function showToast(message, type = "info") {
+      const container = document.getElementById("toast-container");
+      const toast = document.createElement("div");
+
+      let style = "bg-[#18181B] text-white border-zinc-800";
+      if (type === "success") style = "bg-[#15803D] text-white border-emerald-800";
+      else if (type === "auto") style = "bg-[#1D4ED8] text-white border-blue-800";
+      else if (type === "error") style = "bg-[#B91C1C] text-white border-red-800";
+
+      toast.className = `${style} border px-4 py-3 rounded-xl flex items-center gap-2 text-xs font-semibold transition-craft opacity-0 -translate-y-2 pointer-events-auto`;
+      toast.innerHTML = `<span class="leading-snug">${escapeHTML(message)}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => toast.classList.remove("opacity-0", "-translate-y-2"));
+      setTimeout(() => {
+        toast.classList.add("opacity-0", "-translate-y-2");
+        setTimeout(() => toast.remove(), 200);
+      }, 2800);
+    }
+
+    function showConfirm(title, message, onConfirm) {
+      const modal = document.getElementById("confirm-modal");
+      document.getElementById("confirm-title").textContent = title;
+      document.getElementById("confirm-message").textContent = message;
+
+      const close = () => {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+      };
+
+      document.getElementById("confirm-cancel-btn").onclick = close;
+      document.getElementById("confirm-ok-btn").onclick = () => {
+        close();
+        onConfirm();
+      };
+
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+    }
+
+    // status: "online" | "offline" | "error"
+    function setConnectionState(status, errorDetail = "") {
+      const syncDot = document.getElementById("sync-dot");
+      const syncText = document.getElementById("sync-text");
+      const banner = document.getElementById("firestore-error-banner");
+      const errorMsg = document.getElementById("firestore-error-msg");
+      const healthBadge = document.getElementById("health-status-badge");
+
+      if (status === "online") {
+        syncDot.className = "w-2 h-2 rounded-full bg-[#15803D] animate-pulse";
+        syncText.textContent = "雲端即時同步中";
+        banner.classList.add("hidden");
+        healthBadge.textContent = "連線正常";
+        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#15803D] border border-emerald-200";
+      } else if (status === "offline") {
+        syncDot.className = "w-2 h-2 rounded-full bg-amber-500";
+        syncText.textContent = "離線中（顯示本機快取）";
+        healthBadge.textContent = "離線";
+        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200";
+      } else {
+        syncDot.className = "w-2 h-2 rounded-full bg-[#B91C1C]";
+        syncText.textContent = "雲端連線異常";
+        banner.classList.remove("hidden");
+        if (errorDetail) errorMsg.textContent = errorDetail;
+        healthBadge.textContent = "連線異常";
+        healthBadge.className = "text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-50 text-[#B91C1C] border border-red-200";
+      }
+    }
+
+    function permissionHint(err) {
+      if (err && err.code === "permission-denied") {
+        return AUTH_MODE === "pin"
+          ? "（permission-denied：Firestore 測試模式可能已過期，或已套用正式規則但網頁仍是 pin 模式）"
+          : "（permission-denied：請確認已套用 firestore.rules，且登入帳號與規則內 email 一致）";
+      }
+      return `（${(err && err.code) || "網路錯誤"}）`;
+    }
+
+    // =========================================================================
+    // 每月固定攤提自動扣款引擎
+    // -------------------------------------------------------------------------
+    // 防重複的三層保證：
+    //   1. 固定文件 ID：auto_{規則ID}_{YYYY-MM}，同一規則同一月份只可能對應一份文件。
+    //   2. runTransaction：在交易內讀取該文件，存在就放棄，不存在才建立。
+    //      兩台裝置同時執行時，Firestore 會讓其中一方重試，重試時讀到已存在 → 放棄。
+    //   3. firestore.rules：auto_ 文件只能「新建」，不能被覆寫或改金額（正式模式）。
+    // 另外：
+    //   - 只補扣「到本月為止」的期數，瀏覽未來月份不會提前寫入。
+    //   - 開站時自動補齊漏掉的月份（例如上個月沒人開網頁）。
+    //   - 自動攤提明細「刪除」改為作廢標記，避免下次開站又被補回來。
+    // =========================================================================
+    const engine = { running: false, rerun: false };
+
+    function autoDocId(ruleId, monthKey) {
+      return `auto_${ruleId}_${monthKey}`;
+    }
+
+    function ruleLastMonth(rule) {
+      const total = Number(rule.totalMonths) || 0;
+      return total > 0 ? addMonths(rule.startMonth, total - 1) : null;
+    }
+
+    function dueMonthsForRule(rule, upToMonthKey) {
+      if (rule.active === false || !rule.startMonth) return [];
+      let from = rule.startMonth;
+      if (rule.catchUpFrom && rule.catchUpFrom > from) from = rule.catchUpFrom;
+      let to = upToMonthKey;
+      const last = ruleLastMonth(rule);
+      if (last && last < to) to = last;
+      const out = [];
+      let mk = from;
+      while (mk <= to && out.length < MAX_CATCHUP_MONTHS) {
+        out.push(mk);
+        mk = addMonths(mk, 1);
+      }
+      return out;
+    }
+
+    async function createAutoEntryOnce(rule, monthKey) {
+      const ref = doc(db, TX_COL, autoDocId(rule.id, monthKey));
+      const [y, m] = monthKey.split("-").map(Number);
+      const totalMonths = Number(rule.totalMonths) || 0;
+      const period = diffMonths(rule.startMonth, monthKey) + 1;
+      const periodTag = totalMonths > 0 ? `（第 ${period}/${totalMonths} 期）` : "";
+
+      return runTransaction(db, async (t) => {
+        const snap = await t.get(ref);
+        if (snap.exists()) return false;
+        t.set(ref, {
+          id: ref.id,
+          type: "expense",
+          amount: Number(rule.amount),
+          category: rule.category,
+          note: `${rule.title}${periodTag}`,
+          date: getValidDateInMonth(y, m, rule.dayOfMonth),
+          month: monthKey,
+          createdBy: "系統自動攤提",
+          postedBy: state.operatorName || "-",
+          createdAt: Date.now(),
+          isAutoAmortization: true,
+          amortizationId: rule.id
+        });
+        return true;
+      });
+    }
+
+    async function runAmortizationCatchUp(notify = true) {
+      // 只在兩個集合都已從伺服器（而非離線快取）取得資料後才執行，避免離線時誤判「尚未扣款」
+      if (!state.txFromServer || !state.amortFromServer) return;
+      if (engine.running) { engine.rerun = true; return; }
+      engine.running = true;
+      let created = 0;
+      let failed = 0;
+
+      try {
+        do {
+          engine.rerun = false;
+          const nowKey = realNowMonthKey();
+          for (const rule of [...state.amortizations]) {
+            for (const mk of dueMonthsForRule(rule, nowKey)) {
+              if (state.txIdSet.has(autoDocId(rule.id, mk))) continue; // 本機已知存在（含作廢）
+              try {
+                if (await createAutoEntryOnce(rule, mk)) created++;
+              } catch (err) {
+                failed++;
+                console.error(`自動攤提寫入失敗 ${rule.id} ${mk}:`, err);
+              }
+            }
+          }
+        } while (engine.rerun);
+      } finally {
+        engine.running = false;
+      }
+
+      if (created > 0 && notify) showToast(`已自動入帳 ${created} 筆固定攤提`, "auto");
+      if (failed > 0) showToast(`有 ${failed} 筆固定攤提未能寫入，將於下次開啟時重試`, "error");
+    }
+
+    // 未來月份：只預估、不寫入
+    function projectedEntriesFor(monthKey) {
+      if (monthKey <= realNowMonthKey()) return [];
+      const [y, m] = monthKey.split("-").map(Number);
+      return state.amortizations
+        .filter(r => r.active !== false && r.startMonth && r.startMonth <= monthKey)
+        .filter(r => { const last = ruleLastMonth(r); return !last || monthKey <= last; })
+        .filter(r => !state.txIdSet.has(autoDocId(r.id, monthKey)))
+        .map(r => {
+          const total = Number(r.totalMonths) || 0;
+          const period = diffMonths(r.startMonth, monthKey) + 1;
+          return {
+            id: `projected_${r.id}`,
+            type: "expense",
+            amount: Number(r.amount),
+            category: r.category,
+            note: `${r.title}${total > 0 ? `（第 ${period}/${total} 期）` : ""}`,
+            date: getValidDateInMonth(y, m, r.dayOfMonth),
+            createdBy: "系統預估",
+            isAutoAmortization: true,
+            projected: true
+          };
+        });
+    }
+
+    // =========================================================================
+    // Firestore 即時監聽
+    // =========================================================================
+    function snapshotStatus(snapshot) {
+      setConnectionState(snapshot.metadata.fromCache ? "offline" : "online");
+    }
+
+    function startFirestoreListeners() {
+      stopFirestoreListeners();
+
+      state.unsubAmort = onSnapshot(
+        collection(db, AMORT_COL),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          snapshotStatus(snapshot);
+          state.amortizations = snapshot.docs
+            .map(d => ({ ...d.data(), id: d.id }))
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+          state.amortLoaded = true;
+          if (!snapshot.metadata.fromCache) state.amortFromServer = true;
+          renderAmortizations();
+          renderOverview();
+          updateSettingsStats();
+          if (!snapshot.metadata.hasPendingWrites) runAmortizationCatchUp(true);
+        },
+        (err) => {
+          console.error("監聽 company_amortizations 失敗:", err);
+          setConnectionState("error", `讀取固定攤提規則失敗${permissionHint(err)}`);
+        }
+      );
+
+      state.unsubTx = onSnapshot(
+        collection(db, TX_COL),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          snapshotStatus(snapshot);
+          state.allTxDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+          state.txIdSet = new Set(state.allTxDocs.map(t => t.id));
+          state.transactions = state.allTxDocs.filter(t => !t.voided);
+          const firstServerLoad = !state.txFromServer && !snapshot.metadata.fromCache;
+          state.txLoaded = true;
+          if (!snapshot.metadata.fromCache) state.txFromServer = true;
+          renderOverview();
+          renderAmortizations();
+          updateSettingsStats();
+          if (firstServerLoad) runAmortizationCatchUp(true);
+        },
+        (err) => {
+          console.error("監聽 company_transactions 失敗:", err);
+          setConnectionState("error", `讀取雲端帳本明細失敗${permissionHint(err)}`);
+        }
+      );
+    }
+
+    function stopFirestoreListeners() {
+      if (state.unsubTx) { state.unsubTx(); state.unsubTx = null; }
+      if (state.unsubAmort) { state.unsubAmort(); state.unsubAmort = null; }
+      state.txLoaded = false;
+      state.amortLoaded = false;
+      state.txFromServer = false;
+      state.amortFromServer = false;
+    }
+
+    // =========================================================================
+    // 登入驗證與登出
+    // =========================================================================
+    function saveSession(operatorName) {
+      const data = { operatorName };
+      if (AUTH_MODE === "pin") data.pin = COMPANY_PIN;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    }
+
+    function readSession() {
+      try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); }
+      catch { localStorage.removeItem(SESSION_KEY); return null; }
+    }
+
+    function enterApp(operatorName) {
+      if (state.inApp) return;
+      state.inApp = true;
+      state.operatorName = operatorName;
+      saveSession(operatorName);
+
+      document.getElementById("header-operator-name").textContent = operatorName;
+      document.getElementById("add-operator-badge").textContent = operatorName;
+      document.getElementById("settings-operator").textContent = operatorName;
+
+      document.getElementById("login-screen").classList.add("hidden");
+      document.getElementById("app-shell").classList.remove("hidden");
+
+      renderCategoryPills();
+      renderOverview();
+      startFirestoreListeners();
+    }
+
+    async function logoutApp() {
+      stopFirestoreListeners();
+      localStorage.removeItem(SESSION_KEY);
+      state.inApp = false;
+      if (auth && auth.currentUser) { try { await signOut(auth); } catch (e) { console.error(e); } }
+      state.operatorName = "";
+      state.allTxDocs = []; state.transactions = []; state.txIdSet = new Set(); state.amortizations = [];
+      document.getElementById("login-password").value = "";
+      document.getElementById("app-shell").classList.add("hidden");
+      document.getElementById("login-screen").classList.remove("hidden");
+    }
+
+    function authErrorMessage(err) {
+      switch (err && err.code) {
+        case "auth/invalid-credential":
+        case "auth/wrong-password":
+        case "auth/invalid-login-credentials":
+          return "公司通行密碼錯誤，請重新確認";
+        case "auth/user-not-found":
+          return "Firebase 尚未建立公司共用帳號，請聯絡管理員";
+        case "auth/operation-not-allowed":
+          return "Firebase 尚未啟用「電子郵件/密碼」登入方式";
+        case "auth/too-many-requests":
+          return "嘗試次數過多，請稍後再試";
+        case "auth/network-request-failed":
+          return "網路連線失敗，請確認網路";
+        default:
+          return `登入失敗（${(err && err.code) || "未知錯誤"}）`;
+      }
+    }
+
+    // =========================================================================
+    // 視圖渲染
+    // =========================================================================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      ["overview", "add", "amortization", "export"].forEach(t => {
+        const section = document.getElementById(`tab-${t}`);
+        const btn = document.querySelector(`.nav-btn[data-tab="${t}"]`);
+        const on = t === tabName;
+        section.classList.toggle("hidden", !on);
+        btn.classList.toggle("text-[#18181B]", on);
+        btn.classList.toggle("font-bold", on);
+        btn.classList.toggle("text-[#71717A]", !on);
+        btn.classList.toggle("font-medium", !on);
+      });
+
+      if (tabName === "overview") renderOverview();
+      if (tabName === "add") {
+        document.getElementById("tx-date").value = getTodayString();
+        setTimeout(() => document.getElementById("tx-amount").focus(), 60);
+      }
+      if (tabName === "amortization") {
+        document.getElementById("amort-start-month").value = getMonthKey(state.currentYear, state.currentMonth);
+        renderAmortizations();
+      }
+      if (tabName === "export") {
+        document.getElementById("export-month-btn-text").textContent =
+          `匯出 ${state.currentYear}年${String(state.currentMonth).padStart(2, "0")}月 會計對帳 CSV`;
+        updateSettingsStats();
+      }
+    }
+
+    function renderOverview() {
+      const monthKey = getMonthKey(state.currentYear, state.currentMonth);
+      const nowKey = realNowMonthKey();
+      document.getElementById("current-month-label").textContent =
+        `${state.currentYear}年 ${String(state.currentMonth).padStart(2, "0")}月`;
+      document.getElementById("month-badge").textContent =
+        monthKey === nowKey ? "當月統計" : (monthKey < nowKey ? "歷史月份" : "未來月份（含預估）");
+
+      const sortFn = (a, b) => {
+        if ((b.date || "") !== (a.date || "")) return (b.date || "").localeCompare(a.date || "");
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      };
+      const monthAllTxs = state.transactions.filter(tx => txMonthKey(tx) === monthKey).sort(sortFn);
+      const projected = projectedEntriesFor(monthKey);
+
+      let totalIncome = 0, totalExpense = 0, autoExpense = 0, variableExpense = 0;
+      monthAllTxs.forEach(tx => {
+        const amt = Number(tx.amount) || 0;
+        if (tx.type === "income") totalIncome += amt;
+        else {
+          totalExpense += amt;
+          if (tx.isAutoAmortization) autoExpense += amt; else variableExpense += amt;
+        }
+      });
+
+      const netBalance = totalIncome - totalExpense;
+      const balanceEl = document.getElementById("summary-balance");
+      balanceEl.textContent = (netBalance < 0 ? "-" : "") + formatCurrency(Math.abs(netBalance));
+      balanceEl.className = `text-3xl font-bold tracking-tight tabular-nums mb-5 ${netBalance < 0 ? "text-[#B91C1C]" : "text-[#18181B]"}`;
+
+      document.getElementById("summary-income").textContent = formatCurrency(totalIncome);
+      document.getElementById("summary-expense").textContent = formatCurrency(totalExpense);
+      document.getElementById("summary-amortize-amt").textContent = formatCurrency(autoExpense);
+      document.getElementById("summary-variable-amt").textContent = formatCurrency(variableExpense);
+
+      if (totalExpense > 0) {
+        const autoPct = Math.round((autoExpense / totalExpense) * 100);
+        const varPct = 100 - autoPct;
+        document.getElementById("bar-amortize").style.width = `${autoPct}%`;
+        document.getElementById("bar-variable").style.width = `${varPct}%`;
+        document.getElementById("expense-ratio-text").textContent = `${autoPct}% / ${varPct}%`;
+      } else {
+        document.getElementById("bar-amortize").style.width = "0%";
+        document.getElementById("bar-variable").style.width = "0%";
+        document.getElementById("expense-ratio-text").textContent = "0% / 0%";
+      }
+
+      const q = state.searchQuery.trim().toLowerCase();
+      const passFilter = tx => {
+        if (state.filterType === "income" && tx.type !== "income") return false;
+        if (state.filterType === "expense" && tx.type !== "expense") return false;
+        if (state.filterType === "auto" && !tx.isAutoAmortization) return false;
+        if (q) {
+          const hay = `${tx.note || ""} ${tx.category || ""} ${tx.createdBy || ""} ${tx.postedBy || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      };
+      const filteredTxs = monthAllTxs.filter(passFilter);
+      const filteredProjected = projected.filter(passFilter).sort(sortFn);
+
+      document.getElementById("transaction-count").textContent = `${filteredTxs.length} 筆`;
+
+      const listEl = document.getElementById("transaction-list");
+      if (filteredTxs.length === 0 && filteredProjected.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl p-8 text-center border border-[#E5E5E0]">
+            <p class="text-sm font-bold text-[#18181B]">${state.txLoaded ? "尚無符合條件的明細" : "正在讀取雲端帳本…"}</p>
+            <p class="text-xs text-[#71717A] mt-1">點擊下方「記一筆」新增公司收支，或切換其他月份檢視</p>
+          </div>
+        `;
+        return;
+      }
+
+      const rowHTML = tx => {
+        const isExpense = tx.type === "expense";
+        const amountClass = tx.projected ? "text-[#71717A]" : (isExpense ? "text-[#B91C1C]" : "text-[#15803D]");
+        const sign = isExpense ? "-" : "+";
+        const badge = tx.projected
+          ? `<span class="inline-flex items-center text-[10px] font-bold bg-white text-[#71717A] border border-dashed border-zinc-400 px-1.5 py-0.5 rounded-md ml-1.5 shrink-0">預估・未入帳</span>`
+          : (tx.isAutoAmortization
+            ? `<span class="inline-flex items-center text-[10px] font-bold bg-zinc-100 text-[#18181B] border border-[#E5E5E0] px-1.5 py-0.5 rounded-md ml-1.5 shrink-0">自動攤提</span>`
+            : "");
+        const who = tx.isAutoAmortization && !tx.projected
+          ? `經手：系統自動攤提${tx.postedBy ? `（觸發：${escapeHTML(tx.postedBy)}）` : ""}`
+          : `經手：${escapeHTML(tx.createdBy || "未知")}`;
+        const delBtn = tx.projected ? "" : `
+              <button type="button" data-delete-tx="${escapeHTML(tx.id)}" aria-label="刪除明細"
+                class="p-2 -mr-1 text-zinc-400 hover:text-[#B91C1C] rounded-lg transition-craft">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>`;
+
+        return `
+          <div class="bg-white rounded-xl px-3.5 py-3 border ${tx.projected ? "border-dashed border-zinc-300" : "border-[#E5E5E0] hover:border-zinc-300"} flex items-center justify-between gap-3 transition-craft">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center">
+                <span class="text-sm font-bold ${tx.projected ? "text-[#71717A]" : "text-[#18181B]"} truncate">${escapeHTML(tx.note || tx.category)}</span>
+                ${badge}
+              </div>
+              <div class="text-[11px] text-[#71717A] tabular-nums mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span class="font-medium text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] px-1.5 rounded">${escapeHTML(tx.category)}</span>
+                <span>${escapeHTML(tx.date)}</span>
+                <span>·</span>
+                <span>${who}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-sm font-bold tabular-nums ${amountClass}">${sign}${formatCurrency(tx.amount)}</span>
+              ${delBtn}
+            </div>
+          </div>
+        `;
+      };
+
+      let html = filteredTxs.map(rowHTML).join("");
+      if (filteredProjected.length) {
+        const projTotal = filteredProjected.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+        html += `
+          <div class="flex items-center justify-between px-0.5 pt-2 text-[11px] text-[#71717A] tabular-nums">
+            <span>以下為本月預計固定攤提（到月份時才自動入帳，未計入上方統計）</span>
+            <span class="font-semibold text-[#18181B] shrink-0 ml-2">-${formatCurrency(projTotal)}</span>
+          </div>` + filteredProjected.map(rowHTML).join("");
+      }
+      listEl.innerHTML = html;
+    }
+
+    function renderCategoryPills() {
+      const container = document.getElementById("category-pills");
+      container.innerHTML = CATEGORIES[state.txType].map(cat => {
+        const selected = state.selectedCategory === cat;
+        const style = selected
+          ? "bg-[#18181B] text-white border-[#18181B]"
+          : "bg-[#F8F8F6] text-[#18181B] border-[#E5E5E0] hover:bg-zinc-200/70";
+        return `
+          <button type="button" data-cat="${escapeHTML(cat)}"
+            class="cat-pill px-3 py-2 rounded-xl border text-xs font-semibold transition-craft active:scale-[0.97] ${style}">
+            ${escapeHTML(cat)}
+          </button>
+        `;
+      }).join("");
+    }
+
+    function renderAmortizations() {
+      const selectEl = document.getElementById("amort-category");
+      if (selectEl.options.length === 0) {
+        selectEl.innerHTML = CATEGORIES.expense.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
+      }
+
+      document.getElementById("amort-count").textContent = `${state.amortizations.length} 項`;
+      const listEl = document.getElementById("amort-list");
+
+      if (state.amortizations.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center border border-[#E5E5E0] text-xs text-[#71717A]">
+            ${state.amortLoaded ? "目前雲端尚未建立任何固定攤提規則" : "正在讀取雲端規則…"}
+          </div>
+        `;
+        return;
+      }
+
+      listEl.innerHTML = state.amortizations.map(rule => {
+        const isActive = rule.active !== false;
+        const totalMonths = Number(rule.totalMonths) || 0;
+        // 以「實際已入帳且未作廢」的明細計算期數，而不是用瀏覽中的月份推算
+        const posted = state.transactions.filter(t => t.amortizationId === rule.id).length;
+
+        let periodBadge = `永久每月扣款 · 已入帳 ${posted} 期`;
+        if (totalMonths > 0) {
+          const remaining = Math.max(0, totalMonths - posted);
+          periodBadge = `已入帳 ${posted}/${totalMonths} 期 · 剩餘 ${remaining} 期`;
+          const last = ruleLastMonth(rule);
+          if (last && last < realNowMonthKey()) periodBadge += " · 已期滿";
+        }
+
+        const statusBadge = isActive
+          ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#15803D] border border-emerald-200">啟用中</span>`
+          : `<span class="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-100 text-[#71717A] border border-[#E5E5E0]">已暫停</span>`;
+
+        return `
+          <div class="bg-white rounded-2xl p-4 border border-[#E5E5E0] transition-craft ${isActive ? "" : "opacity-75"}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <h4 class="text-sm font-bold text-[#18181B] truncate">${escapeHTML(rule.title)}</h4>
+                  ${statusBadge}
+                </div>
+                <p class="text-xs text-[#71717A] tabular-nums mt-1">
+                  每月 ${escapeHTML(rule.dayOfMonth)} 號扣款 · ${escapeHTML(rule.category)} · 建立：${escapeHTML(rule.createdBy || "-")}
+                </p>
+              </div>
+              <div class="text-right tabular-nums shrink-0">
+                <div class="text-sm font-bold text-[#B91C1C]">-${formatCurrency(rule.amount)}</div>
+                <span class="text-[10px] text-[#71717A]">起於 ${escapeHTML(rule.startMonth)}</span>
+              </div>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-[#E5E5E0] flex items-center justify-between gap-2">
+              <span class="text-[11px] font-semibold text-[#18181B] bg-[#F8F8F6] border border-[#E5E5E0] px-2.5 py-0.5 rounded-md tabular-nums">
+                ${periodBadge}
+              </span>
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-toggle-amort="${escapeHTML(rule.id)}" data-active="${isActive}"
+                  class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-[#F8F8F6] hover:bg-zinc-200/70 text-[#18181B] border border-[#E5E5E0] transition-craft">
+                  ${isActive ? "暫停" : "恢復"}
+                </button>
+                <button type="button" data-delete-amort="${escapeHTML(rule.id)}" aria-label="刪除攤提規則"
+                  class="p-2 text-zinc-400 hover:text-[#B91C1C] rounded-lg transition-craft">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function updateSettingsStats() {
+      document.getElementById("settings-total-tx").textContent = `${state.transactions.length} 筆`;
+      document.getElementById("settings-total-amort").textContent = `${state.amortizations.length} 項`;
+    }
+
+    // =========================================================================
+    // CSV 匯出（UTF-8 BOM、全欄位加引號、防 Excel 公式注入）
+    // =========================================================================
+    function csvCell(value) {
+      let s = String(value ?? "");
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // 防止 =HYPERLINK(...) 之類被 Excel 當公式執行
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function downloadCSV(onlyCurrentMonth) {
+      const monthKey = getMonthKey(state.currentYear, state.currentMonth);
+      const targetList = state.transactions
+        .filter(tx => !onlyCurrentMonth || txMonthKey(tx) === monthKey)
+        .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
+
+      if (targetList.length === 0) {
+        showToast("目前沒有可匯出的帳務資料", "error");
+        return;
+      }
+
+      const headers = ["日期", "收支類型", "會計分類", "摘要備註", "金額(TWD)", "是否自動攤提", "經手人", "單號"];
+      const rows = targetList.map(tx => [
+        csvCell(tx.date),
+        csvCell(tx.type === "income" ? "收入" : "支出"),
+        csvCell(tx.category),
+        csvCell(tx.note),
+        String(tx.type === "income" ? Math.abs(Number(tx.amount)) : -Math.abs(Number(tx.amount))),
+        csvCell(tx.isAutoAmortization ? "是" : "否"),
+        csvCell(tx.isAutoAmortization ? `系統自動攤提${tx.postedBy ? `（觸發：${tx.postedBy}）` : ""}` : tx.createdBy),
+        csvCell(tx.id)
+      ]);
+
+      const csvContent = "﻿" + [headers.map(csvCell).join(","), ...rows.map(r => r.join(","))].join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = onlyCurrentMonth ? `${COMPANY_NAME}_${monthKey}_會計對帳.csv` : `${COMPANY_NAME}_全部歷史帳目.csv`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      showToast(`已匯出 ${targetList.length} 筆明細至 CSV`, "success");
+    }
+
+    // =========================================================================
+    // 事件綁定
+    // =========================================================================
+    document.getElementById("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const operator = document.getElementById("login-operator").value.trim();
+      const pwd = document.getElementById("login-password").value;
+      const errorEl = document.getElementById("login-error");
+      const btn = document.getElementById("btn-login");
+
+      if (!operator) { errorEl.textContent = "請輸入您的姓名或部門"; return; }
+
+      if (AUTH_MODE === "pin") {
+        if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
+        errorEl.textContent = "";
+        enterApp(operator);
+        return;
+      }
+
+      btn.disabled = true;
+      errorEl.textContent = "";
+      try {
+        await signInWithEmailAndPassword(auth, COMPANY_LOGIN_EMAIL, pwd);
+        enterApp(operator);
+      } catch (err) {
+        console.error(err);
+        errorEl.textContent = authErrorMessage(err);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("btn-logout-switch").addEventListener("click", () => {
+      showConfirm("切換人員 / 登出", "確定要登出目前帳號並切換經手人嗎？", () => { logoutApp(); });
+    });
+
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function shiftMonth(delta) {
+      const mk = addMonths(getMonthKey(state.currentYear, state.currentMonth), delta);
+      const [y, m] = mk.split("-").map(Number);
+      state.currentYear = y;
+      state.currentMonth = m;
+      renderOverview();
+      renderAmortizations();
+    }
+    document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonth(-1));
+    document.getElementById("btn-next-month").addEventListener("click", () => shiftMonth(1));
+
+    document.getElementById("search-input").addEventListener("input", (e) => {
+      state.searchQuery = e.target.value;
+      renderOverview();
+    });
+
+    document.getElementById("filter-pills").addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-btn");
+      if (!btn) return;
+      state.filterType = btn.dataset.filter;
+      document.querySelectorAll(".filter-btn").forEach(b => {
+        b.className = b === btn
+          ? "filter-btn px-3 py-1.5 rounded-xl text-xs font-bold bg-[#18181B] text-white border border-[#18181B] transition-craft shrink-0"
+          : "filter-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white text-[#71717A] border border-[#E5E5E0] hover:text-[#18181B] transition-craft shrink-0";
+      });
+      renderOverview();
+    });
+
+    document.getElementById("btn-type-expense").addEventListener("click", () => {
+      state.txType = "expense";
+      state.selectedCategory = CATEGORIES.expense[0];
+      document.getElementById("btn-type-expense").className = "py-2.5 rounded-lg text-xs font-bold bg-[#B91C1C] text-white transition-craft";
+      document.getElementById("btn-type-income").className = "py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft";
+      renderCategoryPills();
+    });
+
+    document.getElementById("btn-type-income").addEventListener("click", () => {
+      state.txType = "income";
+      state.selectedCategory = CATEGORIES.income[0];
+      document.getElementById("btn-type-income").className = "py-2.5 rounded-lg text-xs font-bold bg-[#15803D] text-white transition-craft";
+      document.getElementById("btn-type-expense").className = "py-2.5 rounded-lg text-xs font-bold text-[#71717A] hover:text-[#18181B] transition-craft";
+      renderCategoryPills();
+    });
+
+    document.getElementById("category-pills").addEventListener("click", (e) => {
+      const pill = e.target.closest(".cat-pill");
+      if (!pill) return;
+      state.selectedCategory = pill.dataset.cat;
+      renderCategoryPills();
+    });
+
+    // 新增收支
+    document.getElementById("tx-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const amount = Math.round(parseFloat(document.getElementById("tx-amount").value) * 100) / 100;
+      const date = document.getElementById("tx-date").value;
+      const note = document.getElementById("tx-note").value.trim();
+
+      if (!amount || amount <= 0) { showToast("請輸入大於 0 的金額", "error"); return; }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { showToast("請選擇入帳日期", "error"); return; }
+
+      const submitBtn = document.getElementById("btn-submit-tx");
+      submitBtn.disabled = true;
+
+      try {
+        const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        await setDoc(doc(db, TX_COL, txId), {
+          id: txId,
+          type: state.txType,
+          amount,
+          category: state.selectedCategory,
+          note,
+          date,
+          month: date.slice(0, 7),
+          createdBy: state.operatorName,
+          createdAt: Date.now(),
+          isAutoAmortization: false
+        });
+
+        document.getElementById("tx-amount").value = "";
+        document.getElementById("tx-note").value = "";
+        const [y, m] = date.split("-").map(Number);
+        state.currentYear = y;
+        state.currentMonth = m;
+
+        showToast("已儲存並即時同步至團隊帳本", "success");
+        switchTab("overview");
+      } catch (err) {
+        console.error("寫入交易失敗:", err);
+        showToast(`雲端寫入失敗${permissionHint(err)}`, "error");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // 刪除明細：一般明細直接刪除；自動攤提改為作廢（避免被引擎補回）
+    document.getElementById("transaction-list").addEventListener("click", (e) => {
+      const delBtn = e.target.closest("[data-delete-tx]");
+      if (!delBtn) return;
+      const txId = delBtn.dataset.deleteTx;
+      const tx = state.transactions.find(t => t.id === txId);
+      if (!tx) return;
+
+      if (tx.isAutoAmortization) {
+        showConfirm("作廢自動攤提", "這筆是自動攤提。作廢後會從帳本與統計中移除，且本月不會再自動補扣。確定要作廢嗎？", async () => {
+          try {
+            await updateDoc(doc(db, TX_COL, txId), { voided: true, voidedBy: state.operatorName, voidedAt: Date.now() });
+            showToast("已作廢該筆自動攤提", "info");
+          } catch (err) {
+            console.error(err);
+            showToast(`作廢失敗${permissionHint(err)}`, "error");
+          }
+        });
+        return;
+      }
+
+      showConfirm("刪除明細", "確定要從團隊帳本中刪除這筆紀錄嗎？（所有成員畫面將同步移除）", async () => {
+        try {
+          await deleteDoc(doc(db, TX_COL, txId));
+          showToast("已從雲端刪除明細", "info");
+        } catch (err) {
+          console.error(err);
+          showToast(`刪除失敗${permissionHint(err)}`, "error");
+        }
+      });
+    });
+
+    // 新增固定攤提規則
+    document.getElementById("amort-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = document.getElementById("amort-title").value.trim();
+      const amount = Math.round(parseFloat(document.getElementById("amort-amount").value) * 100) / 100;
+      const category = document.getElementById("amort-category").value;
+      const startMonth = document.getElementById("amort-start-month").value || getMonthKey(state.currentYear, state.currentMonth);
+      const dayOfMonth = Math.min(28, Math.max(1, parseInt(document.getElementById("amort-day").value, 10) || 1));
+      const totalMonths = Math.min(360, Math.max(0, parseInt(document.getElementById("amort-months").value, 10) || 0));
+
+      if (!title || !amount || amount <= 0) { showToast("請輸入完整的項目名稱與金額", "error"); return; }
+      if (!/^\d{4}-\d{2}$/.test(startMonth)) { showToast("請選擇起始月份", "error"); return; }
+
+      const nowKey = realNowMonthKey();
+      const backfill = startMonth < nowKey ? diffMonths(startMonth, nowKey) : 0;
+
+      const doCreate = async () => {
+        const btn = document.getElementById("btn-submit-amort");
+        btn.disabled = true;
+        try {
+          const ruleId = `rule_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+          await setDoc(doc(db, AMORT_COL, ruleId), {
+            id: ruleId,
+            title,
+            amount,
+            category,
+            dayOfMonth,
+            startMonth,
+            totalMonths,
+            active: true,
+            createdBy: state.operatorName,
+            createdAt: Date.now()
+          });
+          document.getElementById("amort-title").value = "";
+          document.getElementById("amort-amount").value = "";
+          document.getElementById("amort-months").value = "0";
+          showToast("已建立固定攤提規則並同步至雲端", "success");
+        } catch (err) {
+          console.error(err);
+          showToast(`建立失敗${permissionHint(err)}`, "error");
+        } finally {
+          btn.disabled = false;
+        }
+      };
+
+      if (backfill > 0) {
+        const n = totalMonths > 0 ? Math.min(backfill, totalMonths) : backfill;
+        showConfirm("起始月份早於本月", `起始月份是 ${startMonth}，建立後會一次補入帳 ${startMonth} 起到上個月的 ${n} 期（加上本月共 ${totalMonths > 0 ? Math.min(backfill + 1, totalMonths) : backfill + 1} 期）。確定要建立嗎？`, doCreate);
+      } else {
+        doCreate();
+      }
+    });
+
+    // 暫停 / 恢復 / 刪除規則
+    document.getElementById("amort-list").addEventListener("click", async (e) => {
+      const toggleBtn = e.target.closest("[data-toggle-amort]");
+      if (toggleBtn) {
+        const ruleId = toggleBtn.dataset.toggleAmort;
+        const currentlyActive = toggleBtn.dataset.active === "true";
+        const patch = currentlyActive
+          ? { active: false, updatedBy: state.operatorName, updatedAt: Date.now() }
+          // 恢復時從本月開始扣，暫停期間的月份不會被回頭補扣
+          : { active: true, catchUpFrom: realNowMonthKey(), updatedBy: state.operatorName, updatedAt: Date.now() };
+        try {
+          await updateDoc(doc(db, AMORT_COL, ruleId), patch);
+          showToast(currentlyActive ? "已暫停該攤提規則" : "已恢復該攤提規則（從本月起扣款）", "info");
+        } catch (err) {
+          console.error(err);
+          showToast(`狀態更新失敗${permissionHint(err)}`, "error");
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-delete-amort]");
+      if (delBtn) {
+        const ruleId = delBtn.dataset.deleteAmort;
+        showConfirm("刪除攤提規則", "確定要刪除此固定攤提規則嗎？（已產生的歷史扣款紀錄會保留）", async () => {
+          try {
+            await deleteDoc(doc(db, AMORT_COL, ruleId));
+            showToast("已刪除固定攤提規則", "info");
+          } catch (err) {
+            console.error(err);
+            showToast(`刪除失敗${permissionHint(err)}`, "error");
+          }
+        });
+      }
+    });
+
+    document.getElementById("btn-export-month-csv").addEventListener("click", () => downloadCSV(true));
+    document.getElementById("btn-export-all-csv").addEventListener("click", () => downloadCSV(false));
+
+    // 健康檢查：只讀 1 筆，避免每按一次就把整個集合讀一遍
+    document.getElementById("btn-health-check").addEventListener("click", async () => {
+      try {
+        await getDocs(query(collection(db, TX_COL), limit(1)));
+        setConnectionState("online");
+        showToast("雲端資料庫 (company-ledger-801d1) 讀取正常", "success");
+      } catch (err) {
+        setConnectionState("error", `連線測試失敗${permissionHint(err)}`);
+        showToast("雲端連線異常，請檢查網路或 Firestore 規則", "error");
+      }
+    });
+
+    // 跨月自動補扣：網頁一直開著跨到下個月時，回到畫面就檢查一次
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && state.inApp) runAmortizationCatchUp(true);
+    });
+
+    // =========================================================================
+    // 啟動
+    // =========================================================================
+    document.getElementById("login-company-name").textContent = COMPANY_NAME;
+    document.getElementById("header-company-name").textContent = COMPANY_NAME;
+    document.getElementById("amort-start-month").value = realNowMonthKey();
+    document.getElementById("settings-auth-mode").textContent = AUTH_MODE === "firebase" ? "Firebase 帳號驗證（正式）" : "前端密碼（測試用）";
+    document.getElementById("login-mode-text").textContent = AUTH_MODE === "firebase" ? "帳號驗證" : "測試模式";
+
+    const savedSession = readSession();
+    if (AUTH_MODE === "pin") {
+      if (savedSession && savedSession.operatorName && savedSession.pin === String(COMPANY_PIN)) {
+        enterApp(savedSession.operatorName);
+      }
+    } else {
+      onAuthStateChanged(auth, (user) => {
+        const s = readSession();
+        if (user && s && s.operatorName) enterApp(s.operatorName);
+        else if (!user && state.inApp) logoutApp();
+      });
+    }
+  </script>
+</body>
+</html>
