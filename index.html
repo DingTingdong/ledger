@@ -385,7 +385,7 @@
               </div>
               <div>
                 <label for="tx-note" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">摘要 / 備註說明</label>
-                <input type="text" id="tx-note" required placeholder="例如：A專案款項、影印紙採購..."
+                <input type="text" id="tx-note" required placeholder="例如：王小明 12 月學費、蔬菜採購"
                   class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
@@ -428,7 +428,7 @@
           <form id="amort-form" class="space-y-3.5">
             <div>
               <label for="amort-title" class="block text-xs font-semibold text-[var(--muted)] mb-1">攤提項目名稱</label>
-              <input type="text" id="amort-title" required placeholder="例如：辦公室租金、雲端伺服器、設備分期付款"
+              <input type="text" id="amort-title" required placeholder="例如：房租、薪資、設備分期"
                 class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
             </div>
 
@@ -667,8 +667,8 @@
     // 會計分類定義與全域狀態
     // =========================================================================
     const CATEGORIES = {
-      expense: ["餐費/交際", "辦公耗材", "交通差旅", "軟體訂閱", "租金水電", "薪資勞務", "其他"],
-      income: ["專案收入", "貨款收入", "顧問服務", "利息退稅", "其他"]
+      expense: ["食材", "薪資", "雜項"],
+      income: ["學費", "補助"]
     };
 
     const SESSION_KEY = "company_ledger_801d1_session";
