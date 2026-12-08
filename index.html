@@ -194,8 +194,8 @@
           <div id="login-google-note" class="hidden absolute inset-0 flex items-center gap-3 px-3.5 rounded-xl bg-[var(--paper)] border border-[var(--rule)]">
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
             <div class="text-xs leading-relaxed">
-              <div class="font-bold text-[var(--ink)]">以管理員 Google 帳號驗證</div>
-              <div class="text-[var(--muted)]">不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號</div>
+              <div id="google-note-title" class="font-bold text-[var(--ink)]">以管理員 Google 帳號驗證</div>
+              <div id="google-note-body" class="text-[var(--muted)]">不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號</div>
             </div>
           </div>
         </div>
@@ -721,6 +721,9 @@
     }
     const DEVICE = getDevice();
 
+    // 是否從主畫面以「App 模式」開啟（沒有網址列的獨立視窗）
+    const IS_STANDALONE = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+
     const state = {
       operatorName: "",
       isAdmin: false,
@@ -1156,6 +1159,7 @@
 
     function setLoginRole(role) {
       state.loginRole = role;
+      try { localStorage.setItem("company_ledger_801d1_login_role", role); } catch {}
       document.querySelectorAll(".role-btn").forEach(b => {
         b.className = b.dataset.role === role
           ? "role-btn min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] transition-craft"
@@ -1169,7 +1173,14 @@
       pwdInput.required = !isAdminRole;
       pwdInput.disabled = isAdminRole;
       renderOperatorSelect(role === "admin");
-      document.getElementById("btn-login-text").textContent = isAdminRole ? "使用 Google 登入" : "進入公司帳本";
+      // 桌面 App（加到主畫面）無法直接完成 Google 登入：改成引導到瀏覽器登入一次
+      const appMode = isAdminRole && IS_STANDALONE;
+      document.getElementById("google-note-title").textContent = appMode ? "請先在 Chrome 登入一次" : "以管理員 Google 帳號驗證";
+      document.getElementById("google-note-body").textContent = appMode
+        ? "用 Chrome 打開帳本網址，以管理員 Google 登入後回到這裡，就會自動進入"
+        : "不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號";
+      document.getElementById("btn-login-text").textContent = !isAdminRole ? "進入公司帳本"
+        : (appMode ? "我已在 Chrome 登入，重新讀取" : "使用 Google 登入");
       document.getElementById("login-error").textContent = "";
     }
 
@@ -1732,6 +1743,11 @@
       errorEl.textContent = "";
       try {
         state.loggingIn = true;
+        if (wantAdmin && IS_STANDALONE) {
+          // 桌面 App：Google 登入視窗跳出後回不來，改讀取瀏覽器那邊已完成的登入
+          location.reload();
+          return;
+        }
         if (wantAdmin) {
           const cred = await signInWithPopup(auth, new GoogleAuthProvider());
           const isAdmin = await probeIsAdmin();
@@ -2033,6 +2049,13 @@
     });
 
     // 跨月自動補扣：網頁一直開著跨到下個月時，回到畫面就檢查一次
+    // 桌面 App 在管理員登入畫面時，從 Chrome 切回來就自動重新讀取登入狀態
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && IS_STANDALONE && !state.inApp && state.loginRole === "admin") {
+        location.reload();
+      }
+    });
+
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && state.inApp) runAmortizationCatchUp(true);
     });
@@ -2041,6 +2064,7 @@
     // 啟動
     // =========================================================================
     renderOperatorSelect(false);
+    try { if (localStorage.getItem("company_ledger_801d1_login_role") === "admin") setLoginRole("admin"); } catch {}
     document.getElementById("login-company-name").textContent = COMPANY_NAME;
     document.getElementById("header-company-name").textContent = COMPANY_NAME;
     document.getElementById("amort-start-month").value = realNowMonthKey();
