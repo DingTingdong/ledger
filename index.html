@@ -1207,6 +1207,19 @@
       }
     }
 
+    // 重試版：回傳 true（是管理員）、false（資料庫明確拒絕）、null（網路還沒好、問不到）
+    // 手機剛開 App 時常常還沒連上網，問不到不代表不是管理員，不能因此把人登出
+    async function probeIsAdminWithRetry(tries = 4) {
+      for (let i = 0; i < tries; i++) {
+        try { return await probeIsAdmin(); }
+        catch (err) {
+          console.warn("確認管理員身分暫時失敗，稍後重試:", err && err.code);
+          await new Promise(r => setTimeout(r, 800 * (i + 1)));
+        }
+      }
+      return null;
+    }
+
     function authErrorMessage(err) {
       switch (err && err.code) {
         case "auth/invalid-credential":
@@ -2045,14 +2058,22 @@
         if (state.loggingIn) return; // 登入流程自己會處理
         if (!user) { if (state.inApp) logoutApp(); return; }
         if (state.inApp) return;
-        // 重新開啟網頁：角色由資料庫規則判斷，不採信本機紀錄
-        let isAdmin = false;
-        try { isAdmin = await probeIsAdmin(); } catch (e) { console.error(e); }
         const s = readSession();
         const isGoogle = user.providerData.some(p => p.providerId === "google.com");
-        if (isGoogle && !isAdmin) { await signOut(auth); return; }
-        if (isAdmin) { enterApp(ADMIN_NAME, true); return; }
-        // 一般成員：本機記錄的經手人必須在目前選單中（舊版自行輸入的名字需重新登入選擇）
+
+        if (isGoogle) {
+          // Google 帳號只會是管理員。先讓人進來，再向資料庫確認；
+          // 只有資料庫「明確拒絕」才登出，網路不穩問不到就維持登入（實際權限仍由資料庫規則把關）
+          enterApp(ADMIN_NAME, true);
+          const verdict = await probeIsAdminWithRetry();
+          if (verdict === false) {
+            showToast("這個 Google 帳號不是管理員，已登出", "error");
+            await logoutApp();
+          }
+          return;
+        }
+
+        // 一般成員（公司共用密碼帳號）：本機記錄的經手人必須在目前選單中
         if (s && STAFF_NAMES.includes(s.operatorName)) enterApp(s.operatorName, false);
       });
     }
