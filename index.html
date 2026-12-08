@@ -275,19 +275,19 @@
           <div class="flex items-end gap-3">
           <div class="flex-1 min-w-0">
           <div class="space-y-1.5">
-            <div class="flex items-baseline justify-between">
-              <span class="text-sm text-[var(--muted)]">收入</span>
-              <span id="summary-income" class="num text-lg font-semibold text-[var(--income)]">$0</span>
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="text-sm text-[var(--muted)] shrink-0 whitespace-nowrap">收入</span>
+              <span id="summary-income" data-fit="18" class="num min-w-0 whitespace-nowrap text-lg font-semibold text-[var(--income)]">$0</span>
             </div>
-            <div class="flex items-baseline justify-between">
-              <span class="text-sm text-[var(--muted)]">支出</span>
-              <span id="summary-expense" class="num text-lg font-semibold text-[var(--expense)]">$0</span>
+            <div class="flex items-baseline justify-between gap-3">
+              <span class="text-sm text-[var(--muted)] shrink-0 whitespace-nowrap">支出</span>
+              <span id="summary-expense" data-fit="18" class="num min-w-0 whitespace-nowrap text-lg font-semibold text-[var(--expense)]">$0</span>
             </div>
           </div>
 
-          <div class="flex items-baseline justify-between mt-3 pt-3 border-t border-[var(--ink)]">
-            <span class="text-sm font-bold text-[var(--ink)]">結餘</span>
-            <span id="summary-balance" class="num ledger-total text-3xl font-bold text-[var(--ink)]">$0</span>
+          <div class="flex items-baseline justify-between gap-3 mt-3 pt-3 border-t border-[var(--ink)]">
+            <span class="text-sm font-bold text-[var(--ink)] shrink-0 whitespace-nowrap">結餘</span>
+            <span id="summary-balance" data-fit="30" class="num min-w-0 whitespace-nowrap ledger-total text-3xl font-bold text-[var(--ink)]">$0</span>
           </div>
           </div>
           <!-- 奶蛙：盈餘開心、沒盈餘煩惱；本月沒有任何帳時不顯示 -->
@@ -1297,7 +1297,7 @@
       const netBalance = totalIncome - totalExpense;
       const balanceEl = document.getElementById("summary-balance");
       balanceEl.textContent = (netBalance < 0 ? "−" : "") + formatCurrency(Math.abs(netBalance));
-      balanceEl.className = `num ledger-total text-3xl font-bold ${netBalance < 0 ? "text-[var(--expense)]" : "text-[var(--ink)]"}`;
+      balanceEl.className = `num min-w-0 whitespace-nowrap ledger-total text-3xl font-bold ${netBalance < 0 ? "text-[var(--expense)]" : "text-[var(--ink)]"}`;
 
       document.getElementById("summary-income").textContent = formatCurrency(totalIncome);
 
@@ -1311,6 +1311,7 @@
         mascot.alt = happy ? "本月有盈餘，奶蛙很開心" : "本月沒有盈餘，奶蛙在煩惱";
         mascot.classList.remove("hidden");
       }
+      fitNumbers();
       document.getElementById("summary-expense").textContent = (totalExpense > 0 ? "−" : "") + formatCurrency(totalExpense);
       document.getElementById("summary-amortize-amt").textContent = formatCurrency(autoExpense);
       document.getElementById("summary-variable-amt").textContent = formatCurrency(variableExpense);
@@ -1442,6 +1443,25 @@
       }
       listEl.innerHTML = html;
     }
+
+    // 金額太長放不下時，逐步縮小字級直到塞得下（最小縮到原本的一半），標籤不會被擠成直排
+    function fitNumbers() {
+      document.querySelectorAll("[data-fit]").forEach(el => {
+        const max = Number(el.dataset.fit);
+        const min = Math.round(max * 0.5);
+        el.style.fontSize = max + "px";
+        const row = el.parentElement;
+        const label = row.firstElementChild === el ? null : row.firstElementChild;
+        const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+        const avail = row.clientWidth - (label ? label.offsetWidth + gap : 0);
+        let size = max;
+        while (el.scrollWidth > avail && size > min) {
+          size -= 1;
+          el.style.fontSize = size + "px";
+        }
+      });
+    }
+    window.addEventListener("resize", () => { if (state.inApp) fitNumbers(); });
 
     function renderCategoryPills() {
       const hintEl = document.getElementById("category-hint");
