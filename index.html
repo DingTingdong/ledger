@@ -144,6 +144,19 @@
   </div>
 
   <!-- ===================================================================== -->
+  <!-- 切換經手人：同一台裝置換人不用再輸入密碼 -->
+  <div id="switch-modal" class="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] hidden items-end sm:items-center justify-center p-3 sm:p-4">
+    <div class="bg-[var(--surface)] rounded-2xl max-w-sm w-full p-5 border border-[var(--rule)]" role="dialog" aria-modal="true" aria-labelledby="switch-title">
+      <h3 id="switch-title" class="text-base font-bold text-[var(--ink)]">現在是誰在記帳？</h3>
+      <p class="text-xs text-[var(--muted)] mt-1 mb-4 leading-relaxed">換人直接點名字就好，不用重新輸入密碼。</p>
+      <div id="switch-names" class="grid grid-cols-3 gap-2"></div>
+      <div class="flex gap-2.5 mt-4 pt-4 border-t border-[var(--rule)]">
+        <button id="switch-logout-btn" type="button" class="flex-1 min-h-[44px] rounded-xl text-sm font-semibold text-[var(--expense)] hover:bg-[var(--bad-bg)] transition-craft">登出這台裝置</button>
+        <button id="switch-cancel-btn" type="button" class="flex-1 min-h-[44px] rounded-xl bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-sm font-semibold text-[var(--ink)] transition-craft">取消</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 畫面 1：公司通行密碼與經手人身分登入卡片                              -->
   <!-- ===================================================================== -->
   <div id="login-screen" class="min-h-screen flex flex-col items-center justify-center p-4 max-w-2xl mx-auto">
@@ -160,6 +173,10 @@
         </span>
       </div>
 
+      <div id="inapp-browser-warning" class="hidden mb-5 p-3.5 rounded-xl bg-[var(--bad-bg)] border border-[var(--bad-line)] text-xs leading-relaxed text-[var(--ink)]">
+        <div class="font-bold mb-1">建議改用 Chrome 或 Safari 開啟</div>
+        <div class="text-[var(--muted)]">在 LINE 裡打開不會記住登入，每次都要重新輸入密碼。點右上角「⋯」選「用預設瀏覽器開啟」，再把帳本加到主畫面，之後就不用再輸入了。</div>
+      </div>
       <h1 class="text-xl font-bold tracking-tight text-[var(--ink)]">登入帳本</h1>
       <p class="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
         請選擇經手人並輸入公司通行密碼，每筆收支都會自動標記經手人，方便團隊即時對帳。
@@ -234,7 +251,7 @@
         <span id="header-operator-name" class="max-w-[110px] truncate">經手人</span>
         <span id="header-admin-badge" class="hidden text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--ink)] text-[var(--on-ink)]">管理員</span>
         <span class="w-px h-4 bg-[var(--rule)]" aria-hidden="true"></span>
-        <span class="font-medium text-[var(--muted)]">登出</span>
+        <span id="header-switch-label" class="font-medium text-[var(--muted)]">登出</span>
       </button>
     </header>
 
@@ -722,6 +739,8 @@
     const DEVICE = getDevice();
 
     // 是否從主畫面以「App 模式」開啟（沒有網址列的獨立視窗）
+    // LINE、Facebook、Instagram 的內建瀏覽器常會清掉登入紀錄
+    const IS_INAPP_BROWSER = /\bLine\/|FBAN|FBAV|Instagram/i.test(navigator.userAgent || "");
     const IS_STANDALONE = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
 
     const state = {
@@ -1150,6 +1169,7 @@
       document.getElementById("header-admin-badge").classList.toggle("hidden", !state.isAdmin);
       // 管理員的經手人名稱就是「管理員」，只顯示徽章，避免重複出現兩次
       document.getElementById("header-operator-name").classList.toggle("hidden", state.isAdmin);
+      document.getElementById("header-switch-label").textContent = state.isAdmin ? "登出" : "換人";
       document.getElementById("settings-role").textContent = state.isAdmin ? "管理員" : "一般成員";
       document.getElementById("amort-form-card").classList.toggle("hidden", !state.isAdmin);
       document.getElementById("amort-admin-notice").classList.toggle("hidden", state.isAdmin);
@@ -1780,8 +1800,49 @@
       if (b) setLoginRole(b.dataset.role);
     });
 
+    // 一般成員：開「切換經手人」面板（不用重新輸入密碼）；管理員：直接問是否登出
+    function openSwitchModal() {
+      const modal = document.getElementById("switch-modal");
+      document.getElementById("switch-names").innerHTML = STAFF_NAMES.map(n => {
+        const on = n === state.operatorName;
+        return `<button type="button" data-switch-name="${escapeHTML(n)}" ${on ? 'aria-current="true"' : ""}
+          class="min-h-[52px] rounded-xl border text-sm font-bold transition-craft ${on
+            ? "bg-[var(--ink)] text-[var(--on-ink)] border-[var(--ink)]"
+            : "bg-[var(--paper)] text-[var(--ink)] border-[var(--rule)] hover:bg-[var(--tint-hover)]"}">${escapeHTML(n)}</button>`;
+      }).join("");
+      modal.classList.remove("hidden"); modal.classList.add("flex");
+    }
+    function closeSwitchModal() {
+      const modal = document.getElementById("switch-modal");
+      modal.classList.add("hidden"); modal.classList.remove("flex");
+    }
+    function switchOperator(name) {
+      if (!STAFF_NAMES.includes(name)) return;
+      closeSwitchModal();
+      if (name === state.operatorName) return;
+      state.operatorName = name;
+      saveSession(name);
+      document.getElementById("header-operator-name").textContent = name;
+      document.getElementById("add-operator-badge").textContent = name;
+      document.getElementById("settings-operator").textContent = name;
+      writeAccessLog(name); // 換人也留紀錄，管理員看得到這台裝置用過哪些名字
+      renderOverview();
+      showToast(`已切換為「${name}」`, "success");
+    }
+    document.getElementById("switch-names").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-switch-name]");
+      if (b) switchOperator(b.dataset.switchName);
+    });
+    document.getElementById("switch-cancel-btn").addEventListener("click", closeSwitchModal);
+    document.getElementById("switch-modal").addEventListener("click", (e) => { if (e.target.id === "switch-modal") closeSwitchModal(); });
+    document.getElementById("switch-logout-btn").addEventListener("click", () => {
+      closeSwitchModal();
+      showConfirm("登出這台裝置", "登出後，下次要重新輸入公司通行密碼才能進入。只是換人記帳的話，直接點名字就好。", () => { logoutApp(); });
+    });
+
     document.getElementById("btn-logout-switch").addEventListener("click", () => {
-      showConfirm("切換人員 / 登出", "確定要登出目前帳號並切換經手人嗎？", () => { logoutApp(); });
+      if (!state.isAdmin) { openSwitchModal(); return; }
+      showConfirm("登出", "確定要登出管理員嗎？", () => { logoutApp(); });
     });
 
     document.querySelectorAll(".nav-btn").forEach(btn => {
@@ -2064,6 +2125,7 @@
     // 啟動
     // =========================================================================
     renderOperatorSelect(false);
+    document.getElementById("inapp-browser-warning").classList.toggle("hidden", !IS_INAPP_BROWSER);
     try { if (localStorage.getItem("company_ledger_801d1_login_role") === "admin") setLoginRole("admin"); } catch {}
     document.getElementById("login-company-name").textContent = COMPANY_NAME;
     document.getElementById("header-company-name").textContent = COMPANY_NAME;
