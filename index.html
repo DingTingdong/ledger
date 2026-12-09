@@ -534,6 +534,10 @@
             <span id="export-month-btn-text">匯出本月會計對帳 CSV</span>
           </button>
 
+          <button id="btn-export-year-csv" type="button" class="w-full min-h-[44px] py-3 px-4 bg-[var(--paper)] hover:bg-[var(--tint-hover)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
+            <span id="export-year-btn-text">匯出今年全年 CSV</span>
+          </button>
+
           <button id="btn-export-all-csv" type="button" class="w-full min-h-[44px] py-3 px-4 bg-[var(--paper)] hover:bg-[var(--tint-hover)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
             <svg class="w-4 h-4 text-[var(--muted)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
             <span>匯出全部歷史帳目 (CSV)</span>
@@ -558,6 +562,7 @@
           </div>
           <p class="text-xs text-[var(--muted)] leading-relaxed">每台手機或電腦第一次打開帳本時會得到一個編號。同一台裝置用過不只一個名字，就會標出來，可能是借用或冒用。清除瀏覽器資料會讓編號重新產生，所以只能當參考。</p>
           <div id="device-list" class="space-y-2"></div>
+          <button id="btn-purge-logs" type="button" class="w-full min-h-[44px] rounded-xl text-xs font-semibold text-[var(--expense)] border border-[var(--rule)] hover:bg-[var(--bad-bg)] transition-craft">清除 3 個月前的登入紀錄</button>
         </div>
 
         <!-- 雲端連線與健康檢查狀態 -->
@@ -585,7 +590,7 @@
               <span id="settings-operator" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">雲端收支總筆數（不含已刪除）</span>
+              <span id="settings-total-tx-label" class="text-[var(--muted)]">本月收支筆數</span>
               <span id="settings-total-tx" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 筆</span>
             </div>
             <div class="flex justify-between items-center">
@@ -646,7 +651,9 @@
       runTransaction,
       query,
       limit,
-      orderBy
+      orderBy,
+      where,
+      writeBatch
     } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
     import {
       getAuth,
@@ -758,12 +765,20 @@
       transactions: [],       // 不含已作廢，用於畫面、統計、匯出
       txIdSet: new Set(),
       amortizations: [],
-      txLoaded: false,
+      txLoaded: false,        // 正在看的月份已載入
+      monthDocs: [],          // 正在看的月份（含已刪除）
+      monthKeyLoaded: "",
+      unsubMonth: null,
+      autoDocs: [],           // 所有自動攤提明細（含作廢）：數量少，用來防重複與算期數
+      autoIdSet: new Set(),
+      autoFromServer: false,
+      unsubAuto: null,
+      trashDocs: [],          // 管理員：已刪除／作廢的明細
+      trashDeleted: [], trashVoided: [],
+      unsubTrash: [],
       amortLoaded: false,
-      txFromServer: false,
       amortFromServer: false,
       loggingIn: false,
-      unsubTx: null,
       unsubAmort: null,
       inApp: false,
       accessLog: [],
@@ -972,7 +987,7 @@
 
     async function runAmortizationCatchUp(notify = true) {
       // 只在兩個集合都已從伺服器（而非離線快取）取得資料後才執行，避免離線時誤判「尚未扣款」
-      if (!state.txFromServer || !state.amortFromServer) return;
+      if (!state.autoFromServer || !state.amortFromServer) return;
       if (engine.running) { engine.rerun = true; return; }
       engine.running = true;
       let created = 0;
@@ -984,7 +999,7 @@
           const nowKey = realNowMonthKey();
           for (const rule of [...state.amortizations]) {
             for (const mk of dueMonthsForRule(rule, nowKey)) {
-              if (state.txIdSet.has(autoDocId(rule.id, mk))) continue; // 本機已知存在（含作廢）
+              if (state.autoIdSet.has(autoDocId(rule.id, mk))) continue; // 本機已知存在（含作廢）
               try {
                 if (await createAutoEntryOnce(rule, mk)) created++;
               } catch (err) {
@@ -1009,7 +1024,7 @@
       return state.amortizations
         .filter(r => r.active !== false && r.startMonth && r.startMonth <= monthKey)
         .filter(r => { const last = ruleLastMonth(r); return !last || monthKey <= last; })
-        .filter(r => !state.txIdSet.has(autoDocId(r.id, monthKey)))
+        .filter(r => !state.autoIdSet.has(autoDocId(r.id, monthKey)))
         .map(r => {
           const total = Number(r.totalMonths) || 0;
           const period = diffMonths(r.startMonth, monthKey) + 1;
@@ -1058,28 +1073,76 @@
         }
       );
 
-      state.unsubTx = onSnapshot(
-        collection(db, TX_COL),
+      // 自動攤提明細：只載入 isAutoAmortization == true 的（數量少），用來防重複扣款與計算已記期數
+      state.unsubAuto = onSnapshot(
+        query(collection(db, TX_COL), where("isAutoAmortization", "==", true)),
         { includeMetadataChanges: true },
         (snapshot) => {
-          snapshotStatus(snapshot);
-          state.allTxDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
-          state.txIdSet = new Set(state.allTxDocs.map(t => t.id));
-          state.transactions = state.allTxDocs.filter(t => !t.voided && !t.deleted);
-          const firstServerLoad = !state.txFromServer && !snapshot.metadata.fromCache;
-          state.txLoaded = true;
-          if (!snapshot.metadata.fromCache) state.txFromServer = true;
-          renderOverview();
+          state.autoDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+          state.autoIdSet = new Set(state.autoDocs.map(t => t.id));
+          const firstServerLoad = !state.autoFromServer && !snapshot.metadata.fromCache;
+          if (!snapshot.metadata.fromCache) state.autoFromServer = true;
           renderAmortizations();
-          updateSettingsStats();
-          renderAdminAudit();
+          renderOverview();
           if (firstServerLoad) runAmortizationCatchUp(true);
         },
         (err) => {
-          console.error("監聽 company_transactions 失敗:", err);
+          console.error("監聽自動攤提明細失敗:", err);
           setConnectionState("error", `讀取雲端帳本明細失敗${permissionHint(err)}`);
         }
       );
+
+      subscribeMonth();
+    }
+
+    // 只載入「正在看的月份」：舊月份留在資料庫不讀，帳目再多也不會增加每次開啟的讀取量
+    function subscribeMonth() {
+      const monthKey = getMonthKey(state.currentYear, state.currentMonth);
+      if (state.unsubMonth && state.monthKeyLoaded === monthKey) return;
+      if (state.unsubMonth) { state.unsubMonth(); state.unsubMonth = null; }
+      state.monthKeyLoaded = monthKey;
+      state.monthDocs = [];
+      state.transactions = [];
+      state.txLoaded = false;
+      renderOverview();
+
+      state.unsubMonth = onSnapshot(
+        query(collection(db, TX_COL), where("month", "==", monthKey)),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (state.monthKeyLoaded !== monthKey) return; // 已切到別的月份
+          snapshotStatus(snapshot);
+          state.monthDocs = snapshot.docs.map(d => ({ ...d.data(), id: d.id }));
+          state.transactions = state.monthDocs.filter(t => !t.voided && !t.deleted);
+          state.txLoaded = true;
+          renderOverview();
+          updateSettingsStats();
+          renderAdminAudit();
+        },
+        (err) => {
+          console.error("監聽本月明細失敗:", err);
+          setConnectionState("error", `讀取雲端帳本明細失敗${permissionHint(err)}`);
+        }
+      );
+    }
+
+    // 管理員：已刪除與已作廢的明細（刪除紀錄用）
+    function startTrashListener() {
+      if (!state.isAdmin || state.unsubTrash.length) return;
+      const merge = () => {
+        const map = new Map();
+        [...state.trashDeleted, ...state.trashVoided].forEach(t => map.set(t.id, t));
+        state.trashDocs = [...map.values()].filter(t => t.deleted || t.voided);
+        renderAdminAudit();
+      };
+      state.unsubTrash = [
+        onSnapshot(query(collection(db, TX_COL), where("deleted", "==", true)),
+          (snap) => { state.trashDeleted = snap.docs.map(d => ({ ...d.data(), id: d.id })); merge(); },
+          (err) => console.error("讀取刪除紀錄失敗:", err)),
+        onSnapshot(query(collection(db, TX_COL), where("voided", "==", true)),
+          (snap) => { state.trashVoided = snap.docs.map(d => ({ ...d.data(), id: d.id })); merge(); },
+          (err) => console.error("讀取作廢紀錄失敗:", err))
+      ];
     }
 
     function startAccessLogListener() {
@@ -1106,11 +1169,14 @@
 
     function stopFirestoreListeners() {
       if (state.unsubAccess) { state.unsubAccess(); state.unsubAccess = null; }
-      if (state.unsubTx) { state.unsubTx(); state.unsubTx = null; }
+      if (state.unsubMonth) { state.unsubMonth(); state.unsubMonth = null; }
+      if (state.unsubAuto) { state.unsubAuto(); state.unsubAuto = null; }
+      state.unsubTrash.forEach(u => u()); state.unsubTrash = [];
+      state.monthKeyLoaded = "";
       if (state.unsubAmort) { state.unsubAmort(); state.unsubAmort = null; }
       state.txLoaded = false;
       state.amortLoaded = false;
-      state.txFromServer = false;
+      state.autoFromServer = false;
       state.amortFromServer = false;
     }
 
@@ -1147,6 +1213,7 @@
       renderOverview();
       startFirestoreListeners();
       startAccessLogListener();
+      startTrashListener();
     }
 
     async function logoutApp() {
@@ -1156,7 +1223,8 @@
       state.isAdmin = false;
       if (auth && auth.currentUser) { try { await signOut(auth); } catch (e) { console.error(e); } }
       state.operatorName = "";
-      state.allTxDocs = []; state.transactions = []; state.txIdSet = new Set(); state.amortizations = [];
+      state.monthDocs = []; state.transactions = []; state.autoDocs = []; state.autoIdSet = new Set();
+      state.trashDocs = []; state.trashDeleted = []; state.trashVoided = []; state.amortizations = [];
       document.getElementById("login-password").value = "";
       // 登出＝切換人員：清掉上次選的經手人，避免下一位沒注意就用錯名字記帳
       try { localStorage.removeItem(LAST_STAFF_KEY); } catch {}
@@ -1309,6 +1377,7 @@
       if (tabName === "export") {
         document.getElementById("export-month-btn-text").textContent =
           `匯出 ${state.currentYear}年${String(state.currentMonth).padStart(2, "0")}月 會計對帳 CSV`;
+        document.getElementById("export-year-btn-text").textContent = `匯出 ${state.currentYear} 年全年 CSV`;
         updateSettingsStats();
       }
     }
@@ -1547,7 +1616,7 @@
         const isActive = rule.active !== false;
         const totalMonths = Number(rule.totalMonths) || 0;
         // 以「實際已入帳且未作廢」的明細計算期數，而不是用瀏覽中的月份推算
-        const posted = state.transactions.filter(t => t.amortizationId === rule.id).length;
+        const posted = state.autoDocs.filter(t => t.amortizationId === rule.id && !t.voided && !t.deleted).length;
 
         let periodBadge = `不限期數，已記 ${posted} 期`;
         if (totalMonths > 0) {
@@ -1609,8 +1678,7 @@
       if (!state.isAdmin) return;
 
       // ---- 刪除紀錄 ----
-      const trash = state.allTxDocs
-        .filter(t => t.deleted || t.voided)
+      const trash = state.trashDocs
         .map(t => ({ ...t, _at: t.deletedAt || t.voidedAt || 0, _by: t.deletedBy || t.voidedBy || "未知",
                      _dev: t.deletedDeviceLabel || t.voidedDeviceLabel || "未記錄裝置" }))
         .sort((a, b) => b._at - a._at);
@@ -1656,7 +1724,7 @@
         d.last = Math.max(d.last, at || 0);
       };
       state.accessLog.forEach(l => touch(l.deviceId, l.deviceLabel, l.name, l.at));
-      state.allTxDocs.forEach(t => {
+      [...state.monthDocs, ...state.trashDocs].forEach(t => {
         if (!t.isAutoAmortization) touch(t.createdDevice, t.createdDeviceLabel, t.createdBy, t.createdAt);
         touch(t.deletedDevice, t.deletedDeviceLabel, t.deletedBy, t.deletedAt);
         touch(t.voidedDevice, t.voidedDeviceLabel, t.voidedBy, t.voidedAt);
@@ -1686,6 +1754,8 @@
 
     function updateSettingsStats() {
       document.getElementById("settings-total-tx").textContent = `${state.transactions.length} 筆`;
+      const lab = document.getElementById("settings-total-tx-label");
+      if (lab) lab.textContent = `${state.currentYear}年${state.currentMonth}月收支筆數`;
       document.getElementById("settings-total-amort").textContent = `${state.amortizations.length} 項`;
     }
 
@@ -1698,9 +1768,28 @@
       return `"${s.replace(/"/g, '""')}"`;
     }
 
-    function downloadCSV(onlyCurrentMonth) {
+    // scope: "month" 本月 | "year" 正在看的那一年 | "all" 全部
+    async function downloadCSV(scope) {
+      const onlyCurrentMonth = scope === "month";
       const monthKey = getMonthKey(state.currentYear, state.currentMonth);
-      const targetList = state.transactions
+      const year = state.currentYear;
+      let source = state.transactions;
+      if (!onlyCurrentMonth) {
+        // 整年或全部只在按下匯出時讀一次，平常不載入
+        try {
+          showToast(scope === "year" ? `正在讀取 ${year} 年帳目…` : "正在讀取全部帳目…", "info");
+          const q = scope === "year"
+            ? query(collection(db, TX_COL), where("month", ">=", `${year}-01`), where("month", "<=", `${year}-12`))
+            : collection(db, TX_COL);
+          const snap = await getDocs(q);
+          source = snap.docs.map(d => ({ ...d.data(), id: d.id })).filter(t => !t.voided && !t.deleted);
+        } catch (err) {
+          console.error(err);
+          showToast(`讀取失敗${permissionHint(err)}`, "error");
+          return;
+        }
+      }
+      const targetList = source
         .filter(tx => !onlyCurrentMonth || txMonthKey(tx) === monthKey)
         .sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.createdAt || 0) - (b.createdAt || 0));
 
@@ -1721,13 +1810,18 @@
         csvCell(tx.id)
       ]);
 
-      const csvContent = "﻿" + [headers.map(csvCell).join(","), ...rows.map(r => r.join(","))].join("\r\n");
+      // 最後附上合計與盈餘
+      const inc = targetList.filter(t => t.type === "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
+      const exp = targetList.filter(t => t.type !== "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
+      const totals = [[], [csvCell("合計收入"), "", "", "", String(inc)], [csvCell("合計支出"), "", "", "", String(-exp)], [csvCell("盈餘"), "", "", "", String(inc - exp)]];
+      const csvContent = "﻿" + [headers.map(csvCell).join(","), ...rows.map(r => r.join(",")), ...totals.map(r => r.join(","))].join("\r\n");
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
 
       const link = document.createElement("a");
       link.href = url;
-      link.download = onlyCurrentMonth ? `${COMPANY_NAME}_${monthKey}_會計對帳.csv` : `${COMPANY_NAME}_全部歷史帳目.csv`;
+      link.download = scope === "month" ? `${COMPANY_NAME}_${monthKey}_會計對帳.csv`
+        : scope === "year" ? `${COMPANY_NAME}_${year}年_全年帳目.csv` : `${COMPANY_NAME}_全部歷史帳目.csv`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -1854,6 +1948,7 @@
       const [y, m] = mk.split("-").map(Number);
       state.currentYear = y;
       state.currentMonth = m;
+      subscribeMonth();
       renderOverview();
       renderAmortizations();
     }
@@ -1935,6 +2030,7 @@
         const [y, m] = date.split("-").map(Number);
         state.currentYear = y;
         state.currentMonth = m;
+        subscribeMonth();
 
         showToast("已儲存並即時同步至團隊帳本", "success");
         switchTab("overview");
@@ -2079,7 +2175,7 @@
       const btn = e.target.closest("[data-restore-tx]");
       if (!btn || !state.isAdmin) return;
       const txId = btn.dataset.restoreTx;
-      const t = state.allTxDocs.find(x => x.id === txId);
+      const t = state.trashDocs.find(x => x.id === txId);
       if (!t) return;
       showConfirm("還原這筆帳", "還原後會重新出現在帳本與統計裡。", async () => {
         try {
@@ -2094,8 +2190,30 @@
       });
     });
 
-    document.getElementById("btn-export-month-csv").addEventListener("click", () => downloadCSV(true));
-    document.getElementById("btn-export-all-csv").addEventListener("click", () => downloadCSV(false));
+    document.getElementById("btn-purge-logs").addEventListener("click", () => {
+      if (!state.isAdmin) return;
+      const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+      showConfirm("清除舊的登入紀錄", "會永久刪除 3 個月前的登入與換人紀錄，無法復原。帳目本身不受影響。", async () => {
+        try {
+          const snap = await getDocs(query(collection(db, ACCESS_COL), where("at", "<", cutoff)));
+          if (snap.empty) { showToast("沒有 3 個月前的紀錄", "info"); return; }
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = writeBatch(db);
+            docs.slice(i, i + 400).forEach(d => batch.delete(d.ref));
+            await batch.commit();
+          }
+          showToast(`已清除 ${docs.length} 筆舊紀錄`, "success");
+        } catch (err) {
+          console.error(err);
+          showToast(`清除失敗${permissionHint(err)}`, "error");
+        }
+      });
+    });
+
+    document.getElementById("btn-export-month-csv").addEventListener("click", () => downloadCSV("month"));
+    document.getElementById("btn-export-year-csv").addEventListener("click", () => downloadCSV("year"));
+    document.getElementById("btn-export-all-csv").addEventListener("click", () => downloadCSV("all"));
 
     // 健康檢查：只讀 1 筆，避免每按一次就把整個集合讀一遍
     document.getElementById("btn-health-check").addEventListener("click", async () => {
