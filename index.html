@@ -416,12 +416,9 @@
             </div>
 
             <!-- 請款狀態（只有支出才有） -->
-            <label id="claim-row" for="tx-claimed" class="flex items-center justify-between gap-3 min-h-[52px] px-3.5 rounded-xl bg-[var(--paper)] border border-[var(--rule)] cursor-pointer">
-              <span>
-                <span class="block text-sm font-semibold text-[var(--ink)]">已經請款了</span>
-                <span class="block text-xs text-[var(--muted)]">還沒請款就不用勾，之後可以在總覽點「請款」</span>
-              </span>
-              <input type="checkbox" id="tx-claimed" class="w-6 h-6 shrink-0 accent-[var(--income)]" />
+            <label id="claim-row" for="tx-unclaimed" class="flex items-center justify-between gap-3 min-h-[48px] px-3.5 rounded-xl bg-[var(--paper)] border border-[var(--rule)] cursor-pointer">
+              <span class="text-sm font-semibold text-[var(--ink)]">尚未請款</span>
+              <input type="checkbox" id="tx-unclaimed" class="w-6 h-6 shrink-0 accent-[var(--expense)]" />
             </label>
 
             <!-- 日期與備註 -->
@@ -2087,14 +2084,15 @@
           createdDevice: DEVICE.id,
           createdDeviceLabel: DEVICE.label,
           isAutoAmortization: false,
-          ...(state.txType === "expense" ? (document.getElementById("tx-claimed").checked
-            ? { claimed: true, claimedBy: state.operatorName, claimedAt: Date.now() }
-            : { claimed: false }) : {})
+          // 支出：勾「尚未請款」才是未請款；沒勾代表已請款
+          ...(state.txType === "expense" ? (document.getElementById("tx-unclaimed").checked
+            ? { claimed: false }
+            : { claimed: true, claimedBy: state.operatorName, claimedAt: Date.now() }) : {})
         });
 
         document.getElementById("tx-amount").value = "";
         document.getElementById("tx-note").value = "";
-        document.getElementById("tx-claimed").checked = false;
+        document.getElementById("tx-unclaimed").checked = false;
         const [y, m] = date.split("-").map(Number);
         state.currentYear = y;
         state.currentMonth = m;
