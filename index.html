@@ -90,6 +90,10 @@
       height: 2px; border-radius: 2px; background: var(--ink);
     }
 
+    /* 外觀小、可點範圍大（上下各多 8px） */
+    .hit { position: relative; }
+    .hit::after { content: ""; position: absolute; inset: -8px -4px; }
+
     /* 鍵盤操作時看得到焦點 */
     :focus-visible {
       outline: 2px solid var(--stamp);
@@ -333,6 +337,13 @@
               </div>
             </div>
           </div>
+          <button id="unclaimed-banner" type="button" class="hidden w-full mt-4 min-h-[44px] px-3.5 flex items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--expense)] bg-[var(--bad-bg)] text-left transition-craft">
+            <span class="text-xs font-semibold text-[var(--ink)]">還沒請款 <span id="unclaimed-count" class="tabular-nums">0</span> 筆</span>
+            <span class="flex items-center gap-2">
+              <span id="unclaimed-amt" class="num text-sm font-semibold text-[var(--expense)]">$0</span>
+              <span class="text-xs font-semibold text-[var(--muted)]">查看</span>
+            </span>
+          </button>
         </div>
 
         <!-- 搜尋框與篩選膠囊列 -->
@@ -340,17 +351,18 @@
           <div class="relative">
             <svg class="w-4 h-4 text-[var(--muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/></svg>
             <input type="text" id="search-input" placeholder="搜尋備註、分類或經手人..."
-              class="w-full pl-9 pr-4 py-2.5 text-base sm:text-sm bg-[var(--surface)] border border-[var(--rule)] rounded-xl text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--ink)] transition-craft" />
+              class="w-full pl-9 pr-16 py-2.5 text-base sm:text-sm bg-[var(--surface)] border border-[var(--rule)] rounded-xl text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none focus:border-[var(--ink)] transition-craft" />
+            <span id="transaction-count" class="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-[var(--muted)] tabular-nums pointer-events-none">0 筆</span>
           </div>
 
-          <div class="flex items-center justify-between gap-2">
+          <div>
             <div id="filter-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button type="button" data-filter="all" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0">全部</button>
-              <button type="button" data-filter="income" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">收入</button>
-              <button type="button" data-filter="expense" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">支出</button>
-              <button type="button" data-filter="auto" class="filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">自動攤提</button>
+              <button type="button" data-filter="all" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0">全部</button>
+              <button type="button" data-filter="income" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">收入</button>
+              <button type="button" data-filter="expense" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">支出</button>
+              <button type="button" data-filter="auto" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">攤提</button>
+              <button type="button" data-filter="unclaimed" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">未請款</button>
             </div>
-            <span id="transaction-count" class="text-xs text-[var(--muted)] tabular-nums shrink-0">0 筆</span>
           </div>
         </div>
 
@@ -402,6 +414,15 @@
               </div>
               <p id="category-hint" class="text-xs text-[var(--muted)] mt-2 min-h-[18px]"></p>
             </div>
+
+            <!-- 請款狀態（只有支出才有） -->
+            <label id="claim-row" for="tx-claimed" class="flex items-center justify-between gap-3 min-h-[52px] px-3.5 rounded-xl bg-[var(--paper)] border border-[var(--rule)] cursor-pointer">
+              <span>
+                <span class="block text-sm font-semibold text-[var(--ink)]">已經請款了</span>
+                <span class="block text-xs text-[var(--muted)]">還沒請款就不用勾，之後可以在總覽點「請款」</span>
+              </span>
+              <input type="checkbox" id="tx-claimed" class="w-6 h-6 shrink-0 accent-[var(--income)]" />
+            </label>
 
             <!-- 日期與備註 -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -857,10 +878,15 @@
       }, 2800);
     }
 
-    function showConfirm(title, message, onConfirm) {
+    function showConfirm(title, message, onConfirm, opts = {}) {
       const modal = document.getElementById("confirm-modal");
       document.getElementById("confirm-title").textContent = title;
-      document.getElementById("confirm-message").textContent = message;
+      const msgEl = document.getElementById("confirm-message");
+      msgEl.textContent = message;
+      msgEl.style.whiteSpace = "pre-line";
+      const okBtn = document.getElementById("confirm-ok-btn");
+      okBtn.textContent = opts.okText || "確定";
+      okBtn.style.backgroundColor = opts.okTone === "ok" ? "#17663F" : "";
 
       const close = () => {
         modal.classList.add("hidden");
@@ -1414,6 +1440,13 @@
 
       document.getElementById("summary-income").textContent = formatCurrency(totalIncome);
 
+      // 未請款提醒
+      const unclaimed = monthAllTxs.filter(isUnclaimed);
+      const ub = document.getElementById("unclaimed-banner");
+      ub.classList.toggle("hidden", unclaimed.length === 0);
+      document.getElementById("unclaimed-count").textContent = unclaimed.length;
+      document.getElementById("unclaimed-amt").textContent = formatCurrency(unclaimed.reduce((a, t) => a + (Number(t.amount) || 0), 0));
+
       const mascot = document.getElementById("mascot");
       if (monthAllTxs.length === 0) {
         mascot.classList.add("hidden");
@@ -1446,6 +1479,7 @@
         if (state.filterType === "income" && tx.type !== "income") return false;
         if (state.filterType === "expense" && tx.type !== "expense") return false;
         if (state.filterType === "auto" && !tx.isAutoAmortization) return false;
+        if (state.filterType === "unclaimed" && !isUnclaimed(tx)) return false;
         if (q) {
           const hay = `${tx.note || ""} ${tx.category || ""} ${tx.createdBy || ""} ${tx.postedBy || ""}`.toLowerCase();
           if (!hay.includes(q)) return false;
@@ -1505,9 +1539,10 @@
                   <span class="text-sm font-medium ${tx.projected ? "text-[var(--muted)]" : "text-[var(--ink)]"} truncate">${escapeHTML(tx.note || tx.category)}</span>
                   ${mark}
                 </div>
-                <div class="text-xs text-[var(--muted)] mt-1 flex flex-wrap gap-x-3">
+                <div class="text-xs text-[var(--muted)] mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span>${escapeHTML(tx.category)}</span>
                   <span>${who}</span>
+                  ${claimChip(tx)}
                 </div>
               </div>
               <span class="num text-base font-semibold ${amountClass} shrink-0">${sign}${formatCurrency(tx.amount)}</span>
@@ -1575,6 +1610,25 @@
       });
     }
     window.addEventListener("resize", () => { if (state.inApp) fitNumbers(); });
+
+    // ---- 請款 ----
+    // 只有一般支出（非自動攤提）才有請款狀態；舊資料沒有這個欄位的視為未請款
+    function isClaimable(tx) {
+      return tx && tx.type === "expense" && !tx.isAutoAmortization && !tx.projected;
+    }
+    function isUnclaimed(tx) {
+      return isClaimable(tx) && tx.claimed !== true;
+    }
+    function claimChip(tx) {
+      if (!isClaimable(tx)) return "";
+      if (tx.claimed === true) {
+        const d = tx.claimedAt ? new Date(Number(tx.claimedAt)) : null;
+        return `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--ok-bg)] text-[var(--income)] font-semibold">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>已請款${d ? ` ${d.getMonth() + 1}/${d.getDate()}` : ""}</span>`;
+      }
+      return `<button type="button" data-claim-tx="${escapeHTML(tx.id)}" aria-label="把這筆標記為已請款"
+        class="hit inline-flex items-center px-2 py-0.5 rounded-md border border-dashed border-[var(--expense)] text-[var(--expense)] font-semibold hover:bg-[var(--bad-bg)] transition-craft">未請款・點此請款</button>`;
+    }
 
     function renderCategoryPills() {
       const hintEl = document.getElementById("category-hint");
@@ -1798,7 +1852,7 @@
         return;
       }
 
-      const headers = ["日期", "收支類型", "會計分類", "摘要備註", "金額(TWD)", "是否自動攤提", "經手人", "單號"];
+      const headers = ["日期", "收支類型", "會計分類", "摘要備註", "金額(TWD)", "是否自動攤提", "經手人", "請款狀態", "請款日期", "單號"];
       const rows = targetList.map(tx => [
         csvCell(tx.date),
         csvCell(tx.type === "income" ? "收入" : "支出"),
@@ -1807,6 +1861,8 @@
         String(tx.type === "income" ? Math.abs(Number(tx.amount)) : -Math.abs(Number(tx.amount))),
         csvCell(tx.isAutoAmortization ? "是" : "否"),
         csvCell(tx.isAutoAmortization ? `系統自動攤提${tx.postedBy ? `（觸發：${tx.postedBy}）` : ""}` : tx.createdBy),
+        csvCell(isClaimable(tx) ? (tx.claimed === true ? "已請款" : "未請款") : ""),
+        csvCell(tx.claimed === true && tx.claimedAt ? new Date(Number(tx.claimedAt)).toLocaleDateString("zh-TW") : ""),
         csvCell(tx.id)
       ]);
 
@@ -1955,6 +2011,12 @@
     document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonth(-1));
     document.getElementById("btn-next-month").addEventListener("click", () => shiftMonth(1));
 
+    document.getElementById("unclaimed-banner").addEventListener("click", () => {
+      const btn = document.querySelector('.filter-btn[data-filter="unclaimed"]');
+      if (btn) btn.click();
+      document.getElementById("filter-pills").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
     document.getElementById("search-input").addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
       renderOverview();
@@ -1966,8 +2028,8 @@
       state.filterType = btn.dataset.filter;
       document.querySelectorAll(".filter-btn").forEach(b => {
         b.className = b === btn
-          ? "filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0"
-          : "filter-btn min-h-[44px] px-4 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0";
+          ? "filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0"
+          : "filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0";
       });
       renderOverview();
     });
@@ -1977,6 +2039,7 @@
       state.selectedCategory = CATEGORIES.expense[0];
       document.getElementById("btn-type-expense").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[#A8281E] text-white transition-craft";
       document.getElementById("btn-type-income").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft";
+      document.getElementById("claim-row").classList.remove("hidden");
       renderCategoryPills();
     });
 
@@ -1985,6 +2048,7 @@
       state.selectedCategory = CATEGORIES.income[0];
       document.getElementById("btn-type-income").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold bg-[#17663F] text-white transition-craft";
       document.getElementById("btn-type-expense").className = "min-h-[44px] py-2.5 rounded-lg text-xs font-bold text-[var(--muted)] hover:text-[var(--ink)] transition-craft";
+      document.getElementById("claim-row").classList.add("hidden");
       renderCategoryPills();
     });
 
@@ -2022,11 +2086,15 @@
           createdAt: Date.now(),
           createdDevice: DEVICE.id,
           createdDeviceLabel: DEVICE.label,
-          isAutoAmortization: false
+          isAutoAmortization: false,
+          ...(state.txType === "expense" ? (document.getElementById("tx-claimed").checked
+            ? { claimed: true, claimedBy: state.operatorName, claimedAt: Date.now() }
+            : { claimed: false }) : {})
         });
 
         document.getElementById("tx-amount").value = "";
         document.getElementById("tx-note").value = "";
+        document.getElementById("tx-claimed").checked = false;
         const [y, m] = date.split("-").map(Number);
         state.currentYear = y;
         state.currentMonth = m;
@@ -2044,6 +2112,29 @@
 
     // 刪除明細：一律只做標記（軟刪除），保留誰、哪台裝置、何時刪除；自動攤提為作廢
     document.getElementById("transaction-list").addEventListener("click", (e) => {
+      const claimBtn = e.target.closest("[data-claim-tx]");
+      if (claimBtn) {
+        const tx = state.transactions.find(t => t.id === claimBtn.dataset.claimTx);
+        if (!tx || !isUnclaimed(tx)) return;
+        showConfirm(
+          "確認已請款？",
+          `「${tx.note || tx.category}」${formatCurrency(tx.amount)}\n確認後會標記為已請款，之後無法改回未請款。`,
+          async () => {
+            try {
+              await updateDoc(doc(db, TX_COL, tx.id), {
+                claimed: true, claimedBy: state.operatorName, claimedAt: Date.now(),
+                claimedDevice: DEVICE.id
+              });
+              showToast("已標記為已請款", "success");
+            } catch (err) {
+              console.error(err);
+              showToast(`請款標記失敗${permissionHint(err)}`, "error");
+            }
+          },
+          { okText: "確認已請款", okTone: "ok" }
+        );
+        return;
+      }
       const delBtn = e.target.closest("[data-delete-tx]");
       if (!delBtn) return;
       const txId = delBtn.dataset.deleteTx;
