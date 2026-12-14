@@ -722,6 +722,7 @@
     const COMPANY_NAME = "公司雲端協作帳本";
     const STAFF_NAMES = ["總務", "人資", "主任"];   // 一般成員登入時的經手人選單（要增減直接改這裡）
     const ADMIN_NAME = "管理員";                     // 管理員登入時固定的經手人名稱
+    const ADMIN_DEFAULT_OWNER = "總務";              // 管理員記帳時預設記在誰名下（目前管理員兼任總務）
     const LAST_STAFF_KEY = "company_ledger_801d1_last_staff";
 
     const firebaseConfig = {
@@ -795,7 +796,7 @@
 
     const state = {
       operatorName: "",
-      entryOwner: "管理員",   // 管理員記帳時選的「記在誰名下」
+      entryOwner: "總務",     // 管理員記帳時選的「記在誰名下」
       isAdmin: false,
       loginRole: "staff",
       currentYear: new Date().getFullYear(),
@@ -1426,7 +1427,7 @@
 
       if (tabName === "overview") renderOverview();
       if (tabName === "add") {
-        state.entryOwner = ADMIN_NAME;   // 每次打開都預設記在管理員自己名下
+        state.entryOwner = ADMIN_DEFAULT_OWNER;   // 每次打開都回到預設（目前是總務）
         renderOwnerPills();
         document.getElementById("tx-date").value = getTodayString();
         setTimeout(() => document.getElementById("tx-amount").focus(), 60);
@@ -1674,7 +1675,7 @@
       const row = document.getElementById("owner-picker-row");
       row.classList.toggle("hidden", !state.isAdmin);
       if (!state.isAdmin) return;
-      if (!OWNER_NAMES().includes(state.entryOwner)) state.entryOwner = ADMIN_NAME;
+      if (!OWNER_NAMES().includes(state.entryOwner)) state.entryOwner = ADMIN_DEFAULT_OWNER;
       document.getElementById("owner-pills").innerHTML = OWNER_NAMES().map(n => {
         const on = n === state.entryOwner;
         return `<button type="button" role="radio" aria-checked="${on}" data-owner="${escapeHTML(n)}"
