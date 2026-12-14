@@ -80,6 +80,7 @@ async def main():
         d = await mockdb(p); tx = next(iter(d["company_transactions"].values()))
         check("新增支出", tx["amount"] == 500 and tx["createdBy"] == "總務" and tx["claimed"] is False, tx)
         check("未請款提醒出現", "1 筆" in await p.inner_text("#unclaimed-banner"))
+        check("未請款依經手人統計", await p.locator("[data-unclaimed-person=總務]").count() == 1)
 
         await p.click(f"[data-open-tx={tx['id']}]"); await p.fill("#edit-amount", "650"); await p.click("#edit-save-btn"); await p.wait_for_timeout(400)
         d = await mockdb(p); tx = d["company_transactions"][tx["id"]]
