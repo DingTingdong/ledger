@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""
+帳本冒煙測試：用假的 Firebase（tests/mocks）在無頭 Chrome 裡跑一遍主要功能。
+改完 index.html 後跑一次，全部 PASS 才推上去。
+
+安裝（一次就好）：
+    pip install playwright
+    python -m playwright install chromium
+執行：
+    python3 tests/smoke_test.py            # 全部通過 exit 0，有失敗 exit 1
+    python3 tests/smoke_test.py --shots    # 另外把各頁截圖存到 tests/screenshots/
+
+注意：這裡測的是畫面邏輯，不會連到真的 Firebase，所以「資料庫規則」要另外到 Firebase 控制台的規則模擬器測。
+"""
+import asyncio, json, pathlib, sys, time
+from playwright.async_api import async_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+MOCKS = ROOT / "tests" / "mocks"
+SHOTS = "--shots" in sys.argv
+HTML = (ROOT / "index.html").read_text(encoding="utf-8")
+BASE = "https://ledger.test/"
+results = []
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok)))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  → {detail}" if detail and not ok else ""))
+
+async def route(r):
+    u = r.request.url
+    for mod in ("firebase-app.js", "firebase-firestore.js", "firebase-auth.js"):
+        if u.endswith(mod):
+            return await r.fulfill(path=str(MOCKS / mod), content_type="application/javascript")
+    if u.startswith(BASE + "icons/"):
+        f = ROOT / "icons" / u.split("/icons/")[1].split("?")[0]
+        return await r.fulfill(path=str(f)) if f.exists() else await r.fulfill(status=404)
+    if u.startswith(BASE):
+        return await r.fulfill(body=HTML, content_type="text/html")
+    return await r.fulfill(body="")   # 字型等外部資源一律略過
+
+async def new_page(browser, db=None, init="", scheme="light"):
+    ctx = await browser.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme)
+    await ctx.route("**/*", route)
+    if init: await ctx.add_init_script(init)
+    page = await ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    await page.goto(BASE)
+    await page.evaluate(f"localStorage.setItem('__mockdb', {json.dumps(json.dumps(db or {}))})")
+    await page.reload(); await page.wait_for_timeout(300)
+    return ctx, page, errors
+
+async def staff_login(page, name="總務"):
+    await page.select_option("#login-operator", name)
+    await page.fill("#login-password", "staffpw")
+    await page.click("#btn-login"); await page.wait_for_timeout(500)
+
+async def admin_login(page):
+    await page.evaluate("window.__isAdmin = true")
+    await page.click(".role-btn[data-role=admin]")
+    await page.click("#btn-login"); await page.wait_for_timeout(700)
+
+def mockdb(page): return page.evaluate("JSON.parse(localStorage.getItem('__mockdb'))")
+async def last_toast(page): return await page.evaluate("[...document.querySelectorAll('#toast-container div')].map(t=>t.textContent).pop() || ''")
+
+async def main():
+    async with async_playwright() as pw:
+        b = await pw.chromium.launch()
+
+        # ---------- 一般成員 ----------
+        ctx, p, errs = await new_page(b)
+        await p.fill("#login-password", "wrong"); await p.select_option("#login-operator", "總務"); await p.click("#btn-login"); await p.wait_for_timeout(200)
+        check("密碼錯誤擋下", "錯誤" in await p.text_content("#login-error"))
+        await staff_login(p)
+        check("一般成員登入", await p.text_content("#header-operator-name") == "總務")
+
+        await p.click(".nav-btn[data-tab=add]")
+        await p.fill("#tx-amount", "500"); await p.fill("#tx-note", "雞蛋"); await p.check("#tx-unclaimed")
+        await p.click("#btn-submit-tx"); await p.wait_for_timeout(400)
+        d = await mockdb(p); tx = next(iter(d["company_transactions"].values()))
+        check("新增支出", tx["amount"] == 500 and tx["createdBy"] == "總務" and tx["claimed"] is False, tx)
+        check("未請款提醒出現", "1 筆" in await p.inner_text("#unclaimed-banner"))
+
+        await p.click(f"[data-open-tx={tx['id']}]"); await p.fill("#edit-amount", "650"); await p.click("#edit-save-btn"); await p.wait_for_timeout(400)
+        d = await mockdb(p); tx = d["company_transactions"][tx["id"]]
+        check("修改金額並留紀錄", tx["amount"] == 650 and tx["editHistory"][0]["changes"]["amount"]["from"] == 500, tx.get("editHistory"))
+
+        await p.click(f"[data-claim-tx={tx['id']}]"); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(400)
+        d = await mockdb(p); tx = d["company_transactions"][tx["id"]]
+        check("請款（不可逆）", tx["claimed"] is True and await p.locator(f"[data-claim-tx={tx['id']}]").count() == 0)
+        await p.click(f"[data-open-tx={tx['id']}]"); await p.wait_for_timeout(100)
+        check("已請款一般成員不能改", "管理員" in await p.text_content("#edit-lock-note"))
+        await p.keyboard.press("Escape")
+
+        await p.click(f"[data-delete-tx={tx['id']}]"); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(400)
+        d = await mockdb(p)
+        check("刪除＝標記，資料還在", d["company_transactions"][tx["id"]].get("deleted") is True and await p.text_content("#transaction-count") == "0 筆")
+
+        await p.evaluate("window.__hang = true")
+        await p.click(".nav-btn[data-tab=add]"); await p.fill("#tx-amount", "10"); await p.click("#btn-submit-tx"); await p.wait_for_timeout(5600)
+        check("離線存檔不卡住", "尚未連線" in await last_toast(p) and not await p.is_disabled("#btn-submit-tx"))
+        await p.evaluate("window.__hang = false")
+
+        await p.click("#btn-logout-switch"); await p.wait_for_timeout(100)
+        await p.click("[data-switch-name=人資]"); await p.wait_for_timeout(300)
+        check("換人不用密碼", await p.text_content("#header-operator-name") == "人資")
+        check("一般成員看不到管理功能", await p.evaluate("document.getElementById('admin-config-card').classList.contains('hidden')"))
+        check("沒有 JS 錯誤（一般成員）", not errs, errs)
+        await ctx.close()
+
+        # ---------- 管理員 ----------
+        now = time.time() * 1000
+        seed = {"company_transactions": {
+            f"tx_{m}": {"id": f"tx_{m}", "type": "income" if m % 2 else "expense", "amount": 1000 * m, "category": "學費" if m % 2 else "食材",
+                        "note": "", "date": f"2026-{m:02d}-10", "month": f"2026-{m:02d}", "createdBy": "總務", "createdAt": now, "isAutoAmortization": False}
+            for m in range(1, 13)}}
+        ctx, p, errs = await new_page(b, seed)
+        await admin_login(p)
+        check("管理員登入", not await p.evaluate("document.getElementById('header-admin-badge').classList.contains('hidden')"))
+        d = await mockdb(p)
+        check("自動建立設定檔", "config" in d.get("settings", {}))
+
+        await p.click(".nav-btn[data-tab=add]")
+        default_owner = await p.evaluate("[...document.querySelectorAll('#owner-pills [aria-checked=true]')].map(b=>b.textContent.trim())[0]")
+        check("管理員記帳預設經手人", default_owner == d["settings"]["config"]["adminDefaultOwner"], default_owner)
+
+        await p.click(".nav-btn[data-tab=export]"); await p.wait_for_timeout(200)
+        await p.fill("[data-cfg-new=staffNames]", "會計"); await p.click("[data-cfg-add=staffNames]")
+        await p.click("#cfg-save"); await p.wait_for_timeout(400)
+        d = await mockdb(p)
+        check("設定頁新增成員", "會計" in d["settings"]["config"]["staffNames"])
+
+        await p.click(".nav-btn[data-tab=overview]"); await p.click("#btn-open-year"); await p.wait_for_timeout(500)
+        inc = sum(1000 * m for m in range(1, 13) if m % 2); exp = sum(1000 * m for m in range(1, 13) if not m % 2)
+        bal = await p.text_content("#year-balance")
+        check("年度總覽合計", bal.replace("−", "-") == f"{'-' if inc - exp < 0 else ''}${abs(inc - exp):,}", bal)
+        if SHOTS:
+            out = ROOT / "tests" / "screenshots"; out.mkdir(exist_ok=True)
+            await p.screenshot(path=str(out / "year.png"), full_page=True)
+            for tab in ("overview", "add", "amortization", "export"):
+                await p.click(f".nav-btn[data-tab={tab}]"); await p.wait_for_timeout(200)
+                await p.screenshot(path=str(out / f"admin_{tab}.png"), full_page=True)
+        check("沒有 JS 錯誤（管理員）", not errs, errs)
+        await ctx.close()
+
+        # 新裝置的登入選單要看到剛新增的「會計」
+        ctx, p, errs = await new_page(b, d)
+        opts = await p.eval_on_selector_all("#login-operator option", "os => os.map(o => o.textContent)")
+        check("登入選單跟著設定更新", "會計" in opts, opts)
+        await ctx.close()
+
+        # 管理員重開 App 時網路不穩，不能被登出
+        ctx, p, errs = await new_page(b, {}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(800)
+        check("管理員重開不被登出", not await p.evaluate("document.getElementById('app-shell').classList.contains('hidden')"))
+        await ctx.close()
+        await b.close()
+
+    failed = [n for n, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} 通過" + (f"，失敗：{', '.join(failed)}" if failed else ""))
+    sys.exit(1 if failed else 0)
+
+asyncio.run(main())

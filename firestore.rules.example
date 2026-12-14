@@ -1,0 +1,200 @@
+rules_version = '2';
+
+// =====================================================================
+// 公司雲端協作帳本（company-ledger-801d1）正式版 Firestore 安全規則
+// ---------------------------------------------------------------------
+// 適用：index.html 內 AUTH_MODE = "firebase"
+// 前提：Firebase Authentication 已啟用「電子郵件/密碼」與「Google」兩種登入方式
+//       一般成員：電子郵件/密碼帳號 ledger@company-ledger-801d1.app（共用通行密碼）
+//       管理員：  Google 帳號 YOUR_ADMIN_GMAIL@gmail.com
+// ※ 範本：實際規則在 Firebase 控制台，YOUR_ADMIN_GMAIL 要換成管理員的 Gmail（不要把真的 Gmail 提交到公開專案）
+// =====================================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'YOUR_ADMIN_GMAIL@gmail.com';
+    }
+
+    function isCompany() {
+      return isAdmin() || (request.auth != null
+        && request.auth.token.email == 'ledger@company-ledger-801d1.app');
+    }
+
+    // 經手人只能是選單中的名字；「管理員」只有管理員本人能用；自動攤提固定為系統
+    // 一般成員名單：讀 settings/config（管理員在網站設定頁維護）；還沒有設定檔時用預設名單
+    function staffNames() {
+      return exists(/databases/$(database)/documents/settings/config)
+        ? get(/databases/$(database)/documents/settings/config).data.staffNames
+        : ['總務', '人資', '主任'];
+    }
+
+    function validCreator(d) {
+      return (d.isAutoAmortization == true && d.createdBy == '系統自動攤提')
+        || (d.isAutoAmortization == false
+            && ((isAdmin() && (d.createdBy == '管理員' || d.createdBy in staffNames()))
+                || (!isAdmin() && d.createdBy in staffNames()))
+            && (!('enteredBy' in d)
+                || (isAdmin() && d.enteredBy == '管理員')
+                || (!isAdmin() && d.enteredBy == d.createdBy)));
+    }
+
+    // 新增時可以直接標「已請款」，但只限一般支出，且請款人就是記帳的人
+    function validClaimOnCreate(d) {
+      return !('claimed' in d) || d.claimed == false
+        || (d.claimed == true && d.type == 'expense' && d.isAutoAmortization == false
+            && ((isAdmin() && d.claimedBy == '管理員') || (!isAdmin() && d.claimedBy == d.createdBy))
+            && d.claimedAt is int);
+    }
+
+    function validTx(d) {
+      return d.type in ['income', 'expense']
+        && d.amount is number && d.amount > 0 && d.amount < 1000000000
+        && d.category is string && d.category.size() <= 30
+        && d.note is string && d.note.size() <= 200
+        && d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && d.month is string && d.date.matches(d.month + '-[0-9]{2}')
+        && d.createdBy is string && d.createdBy.size() <= 40
+        && d.createdAt is int;
+    }
+
+    // ---------------- 收支明細 ----------------
+    match /company_transactions/{txId} {
+      allow read: if isCompany();
+
+      // 手動明細：tx_ 開頭；自動攤提：auto_ 開頭且一定是支出
+      allow create: if isCompany()
+        && request.resource.data.id == txId
+        && validTx(request.resource.data)
+        && validCreator(request.resource.data)
+        && validClaimOnCreate(request.resource.data)
+        && (
+          (txId.matches('tx_.*') && request.resource.data.isAutoAmortization == false)
+          || (txId.matches('auto_.*')
+              && request.resource.data.isAutoAmortization == true
+              && request.resource.data.type == 'expense'
+              && txId == 'auto_' + request.resource.data.amortizationId + '_' + request.resource.data.month)
+        );
+
+      // 任何已存在的明細都不能被覆寫或改金額；只允許「作廢」標記
+      // → 即使兩台裝置同時送出同一張自動攤提單，第二筆在資料庫層就會被拒絕
+      // 刪除一律是「標記」：資料保留，管理員可在刪除紀錄看到並還原
+      // 管理員：可作廢、刪除、還原
+      // 一般成員：只能把 24 小時內的手動明細標記為刪除，且必須留下自己的名字與裝置
+      // 請款：任何成員都能把「未請款的一般支出」標成已請款；只能從未請款 → 已請款，不能改回
+      // 修改明細：金額／日期／分類／摘要，並附修改紀錄。管理員都能改；一般成員限 24 小時內且未請款
+      allow update: if (isCompany()
+          && resource.data.isAutoAmortization != true
+          && resource.data.get('deleted', false) != true
+          && resource.data.get('voided', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['amount', 'date', 'month', 'category', 'note', 'editedBy', 'editedAt', 'editHistory'])
+          && validTx(request.resource.data)
+          && request.resource.data.editedAt is int
+          && request.resource.data.editHistory is list && request.resource.data.editHistory.size() <= 50
+          && ((isAdmin() && request.resource.data.editedBy == '管理員')
+              || (!isAdmin()
+                  && request.resource.data.editedBy in staffNames()
+                  && resource.data.get('claimed', false) != true
+                  && request.time.toMillis() - resource.data.createdAt < 86400000)))
+        || (isCompany()
+          && resource.data.type == 'expense'
+          && resource.data.isAutoAmortization != true
+          && resource.data.get('claimed', false) != true
+          && resource.data.get('deleted', false) != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimed', 'claimedBy', 'claimedAt', 'claimedDevice'])
+          && request.resource.data.claimed == true
+          && request.resource.data.claimedAt is int
+          && ((isAdmin() && request.resource.data.claimedBy == '管理員')
+              || (!isAdmin() && request.resource.data.claimedBy in staffNames())))
+        || (isAdmin()
+          && resource.data.isAutoAmortization != true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['createdBy', 'reassignedFrom', 'reassignedBy', 'reassignedAt'])
+          && (request.resource.data.createdBy == '管理員' || request.resource.data.createdBy in staffNames())
+          && request.resource.data.reassignedAt is int)
+        || (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'voided', 'voidedBy', 'voidedAt', 'voidedDevice', 'voidedDeviceLabel',
+               'deleted', 'deletedBy', 'deletedAt', 'deletedDevice', 'deletedDeviceLabel',
+               'restoredBy', 'restoredAt']))
+        || (isCompany() && !isAdmin()
+          && resource.data.isAutoAmortization != true
+          && resource.data.get('deleted', false) != true
+          && request.time.toMillis() - resource.data.createdAt < 86400000
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+               'deleted', 'deletedBy', 'deletedAt', 'deletedDevice', 'deletedDeviceLabel'])
+          && request.resource.data.deleted == true
+          && request.resource.data.deletedBy in staffNames()
+          && request.resource.data.deletedDevice is string);
+
+      // 手動明細可刪除；自動攤提只能作廢，不可刪除（否則會被重新補扣）
+      // 手動明細：管理員隨時可刪；一般成員只能刪 24 小時內新增的
+      // 自動攤提：任何人都不可刪除（只能由管理員作廢，否則會被重新補扣）
+      // 不允許真正刪除，任何人都不行（保留完整紀錄）
+      allow delete: if false;
+    }
+
+    // ---------------- 固定攤提規則 ----------------
+    // 所有成員可讀（自動入帳需要），只有管理員可新增 / 暫停 / 刪除
+    match /company_amortizations/{ruleId} {
+      allow read: if isCompany();
+
+      allow create: if isAdmin()
+        && request.resource.data.id == ruleId
+        && ruleId.matches('rule_.*')
+        && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000000
+        && request.resource.data.dayOfMonth is int && request.resource.data.dayOfMonth >= 1 && request.resource.data.dayOfMonth <= 28
+        && request.resource.data.totalMonths is int && request.resource.data.totalMonths >= 0 && request.resource.data.totalMonths <= 360
+        && request.resource.data.startMonth is string && request.resource.data.startMonth.matches('[0-9]{4}-[0-9]{2}')
+        && request.resource.data.active == true;
+
+      // 只允許暫停 / 恢復，不允許事後改金額或起始月（要改請刪除後重建，避免歷史期數錯亂）
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'catchUpFrom', 'updatedBy', 'updatedAt'])
+        && request.resource.data.active is bool;
+
+      allow delete: if isAdmin();
+    }
+
+    // 網頁用來判斷「目前登入者是否為管理員」：讀得到 = 管理員
+    // 登入紀錄：只能新增，不能改、不能刪；只有管理員能看
+    match /access_log/{logId} {
+      allow read: if isAdmin();
+      allow delete: if isAdmin();
+      allow create: if isCompany()
+        && request.resource.data.id == logId
+        && request.resource.data.at is int
+        && request.resource.data.deviceId is string && request.resource.data.deviceId.size() <= 20
+        && request.resource.data.deviceLabel is string && request.resource.data.deviceLabel.size() <= 60
+        && ((isAdmin() && request.resource.data.name == '管理員')
+            || (!isAdmin() && request.resource.data.name in staffNames()));
+    }
+
+    // 網站設定（經手人名單、分類）：登入前也要讀得到；只有管理員能改
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin() && id == 'config'
+        && request.resource.data.staffNames is list
+        && request.resource.data.staffNames.size() >= 1 && request.resource.data.staffNames.size() <= 20
+        && !('管理員' in request.resource.data.staffNames)
+        && !('系統自動攤提' in request.resource.data.staffNames)
+        && request.resource.data.expenseCategories is list && request.resource.data.expenseCategories.size() >= 1 && request.resource.data.expenseCategories.size() <= 20
+        && request.resource.data.incomeCategories is list && request.resource.data.incomeCategories.size() >= 1 && request.resource.data.incomeCategories.size() <= 20
+        && request.resource.data.amortCategories is list && request.resource.data.amortCategories.size() >= 1 && request.resource.data.amortCategories.size() <= 20
+        && request.resource.data.categoryHints is map
+        && request.resource.data.adminDefaultOwner is string;
+    }
+
+    match /admin_probe/{id} {
+      allow read: if isAdmin();
+    }
+
+    // 其他集合一律拒絕
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
