@@ -1105,7 +1105,9 @@
     // 工具函式
     // =========================================================================
     function formatCurrency(num) {
-      return "$" + Math.round(Number(num) || 0).toLocaleString("zh-TW");
+      // 整數照舊；有小數（例如 10/3 = 3.33）就顯示到小數 2 位，避免畫面和實際存的金額對不上
+      const v = Math.round((Number(num) || 0) * 100) / 100;
+      return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("zh-TW", { maximumFractionDigits: 2 });
     }
 
     function getMonthKey(year, month) {
@@ -1892,7 +1894,7 @@
         const inc = filteredTxs.filter(t => t.type === "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
         const exp = filteredTxs.filter(t => t.type !== "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
         const sum = document.getElementById("search-all-summary");
-        sum.textContent = `全部月份找到 ${filteredTxs.length} 筆` + (filteredTxs.length ? `　收入 ${formatCurrency(inc)}　支出 −${formatCurrency(exp)}` : "");
+        sum.textContent = `全部月份找到 ${filteredTxs.length} 筆` + (filteredTxs.length ? `　收入 ${formatCurrency(inc)}　支出 ${exp ? "−" : ""}${formatCurrency(exp)}` : "");
       }
 
       document.getElementById("transaction-count").textContent = `${filteredTxs.length} 筆`;
