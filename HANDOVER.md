@@ -101,10 +101,11 @@ HANDOVER.md               本文件
 16. **年度收支長條圖**：`renderYearChart()` 畫 SVG，收入往上、支出往下（用位置區分，不只靠紅綠色，色盲也看得出）；點／滑到某月顯示提示。
 17. **金額欄算式**：`#tx-amount`、`#edit-amount` 是 `type="text" inputmode="decimal"`，可打 `120+80+45`；`calcAmount()` 自己解析（只認數字、+ − × ÷、括號，支援全形與千分位逗號，**不用 eval**），結果四捨五入到小數 2 位；看不懂回傳 `NaN` 並擋下儲存。記一筆頁有 + − × ÷ ⌫ 按鈕（手機數字鍵盤沒有 +），輸入框右側即時顯示「= $245」。
 18. **複製一筆**：修改視窗的「複製」把類型、分類、摘要、金額帶到記一筆頁，日期是今天；管理員會連「記在誰名下」一起帶。不會自動存，使用者確認後按儲存。
-19. **奶蛙心情**：`renderMascot(net)` 依本月結餘分 7 層：還沒記帳（記帳本）、大賺（≥ 大賺線，金光＋金幣）、有賺、剛好打平（記帳本）、有點虧（冒汗）、快破產（虧到破產線 7 成，發抖）、破產（≤ −破產線，黑白＋烏雲＋破產章）。圖檔 `icons/mascot-happy|sad|books.webp`；特效是 CSS／SVG，`prefers-reduced-motion` 時不動。門檻存在 `settings/config.mascotLevels {broke, rich}`，設定頁「奶蛙心情」可改。想換新圖：同尺寸去背 webp 放進 `icons/`，改 `MASCOT_TIERS` 的 `img`。
+19. **奶蛙心情**：`renderMascot(net)` 依本月結餘分 7 層：還沒記帳（記帳本）、大賺（≥ 大賺線，金光＋金幣）、有賺、剛好打平（記帳本）、有點虧（冒汗）、快破產（虧到破產線 7 成，發抖）、破產（≤ −破產線，黑白＋烏雲＋破產章）。圖檔 `icons/mascot-happy|sad|books.webp`；特效是 CSS／SVG，`prefers-reduced-motion` 時不動。門檻存在 `settings/config.mascotLevels {broke, rich}`，設定頁「奶蛙心情」可改。想換新圖：同尺寸去背 webp 放進 `icons/`，改 `MASCOT_TIERS` 的 `img`。 **目前特效已關閉**（`MASCOT_FX = false`，相關 CSS 也拿掉了），只換圖和一句話，等新的奶蛙圖。
 20. **完整備份／還原**（管理員，匯出頁）：備份＝一個 JSON（全部明細含刪除紀錄、固定攤提、`settings/config`、`settings/locks`）。下載後把時間寫進 `config.lastBackupAt`，超過 30 天沒備份，管理員總覽頂端會提醒。還原只「新增不存在的文件」（多帶 `restoredFromBackup`），不會覆蓋現有資料；可重複按。需要規則裡的兩段「從完整備份還原」。
 21. **支出花在哪**：總覽的分類排行（最多 6 項，其餘併成「其他」），和上個月比較。上個月只在需要時讀一次（`prevMonthCache`，2 分鐘內不重讀）。點分類＝用分類名稱搜尋。
 22. **設定頁防誤觸**：名單與分類的刪除鈕、新增欄只在按「增減名單」（`cfgEditing`）後出現；有刪除時，按儲存會先列出要刪的項目再確認；「放棄修改」只在有改動時出現，也要確認。「從備份還原」收在折疊區塊裡，選檔後還會再確認一次。
+23. **匯出頁月份**：月報、本月 CSV、全年 CSV 都跟著目前選的月份（`state.currentYear/Month`）；匯出頁有自己的 ‹ › 可切換，和總覽同步。按鈕文字由 `updateExportLabels()` 更新。
 
 ## 八、常見狀況處理
 
