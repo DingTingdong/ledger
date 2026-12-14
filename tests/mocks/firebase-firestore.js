@@ -13,8 +13,8 @@ export const orderBy=()=>null; export const limit=()=>null;
 export const query=(c,...cs)=>({col:c.col,conds:[...(c.conds||[]),...cs.filter(x=>x&&x.field)]});
 const ok=(v,c)=>{const x=v[c.field];return c.op==='=='?x===c.val:c.op==='>='?x>=c.val:c.op==='<='?x<=c.val:c.op==='<'?x<c.val:true;};
 const snapDocs=q=>{const d=load()[q.col]||{};const out=Object.keys(d).filter(id=>(q.conds||[]).every(c=>ok(d[id],c))).map(id=>({id,ref:{col:q.col,id},data:()=>d[id]}));window.__reads+=out.length;return out;};
-export async function getDocs(q){const docs=snapDocs(q);return {docs,empty:!docs.length};}
-export async function getDoc(r){ if(r.col==='admin_probe'){ if(window.__isAdmin) return {exists:()=>false}; throw {code:'permission-denied'}; } const v=(load()[r.col]||{})[r.id]; return {exists:()=>!!v}; }
+export async function getDocs(q){const docs=snapDocs(q);return {docs,empty:!docs.length,size:docs.length};}
+export async function getDoc(r){ if(r.col==='admin_probe'){ if(window.__isAdmin) return {exists:()=>false}; throw {code:'permission-denied'}; } const v=(load()[r.col]||{})[r.id]; return {exists:()=>!!v,data:()=>v?JSON.parse(JSON.stringify(v)):undefined}; }
 export function setDoc(r,data,opts){const d=load();const col=(d[r.col]??={});const base=(opts&&opts.merge&&col[r.id])?col[r.id]:{};const o={...base};for(const[k,v]of Object.entries(data)){o[k]=(v&&v.__au)?[...(base[k]||[]),...v.__au]:v;}col[r.id]=o;save(d);notify();return window.__hang?new Promise(()=>{}):Promise.resolve();}
 export const arrayUnion=(...x)=>({__au:x});
 export async function updateDoc(r,p){const d=load();const o=d[r.col][r.id];for(const[k,v]of Object.entries(p)){if(v&&v.__au){o[k]=[...(o[k]||[]),...v.__au];}else o[k]=v;}save(d);notify();}

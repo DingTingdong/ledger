@@ -208,6 +208,41 @@ async def main():
         check("複製一筆", await p.input_value("#tx-amount") == "280" and await p.input_value("#tx-note") == "三張收據")
         check("沒有 JS 錯誤（算式/複製）", not errs, errs)
         await ctx.close()
+
+        # 奶蛙心情：虧超過破產線＝破產、賺超過大賺線＝大賺、沒帳＝還沒記帳
+        import time as _t
+        M = _t.strftime("%Y-%m")
+        def _tx(i, typ, amt): return {"id": f"tx_m{i}", "type": typ, "amount": amt, "category": "食材", "note": "", "date": f"{M}-03", "month": M, "createdBy": "總務", "createdAt": 1, "isAutoAmortization": False, "claimed": True}
+        for want, txs in [("empty", []), ("broke", [_tx(1, "expense", 60000)]), ("danger", [_tx(1, "expense", 40000)]), ("rich", [_tx(1, "income", 120000)]), ("even", [_tx(1, "income", 10), _tx(2, "expense", 10)])]:
+            ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in txs}})
+            await staff_login(p)
+            check(f"奶蛙：{want}", f"tier-{want}" in (await p.get_attribute("#mascot-wrap", "class")))
+            await ctx.close()
+
+        # 完整備份＋還原：只補回不見的，不改現有的
+        bdb = {"company_transactions": {f"tx_b{i}": {**_tx(i, "expense", 100), "id": f"tx_b{i}", "claimedBy": "人資", "createdBy": "人資"} for i in range(3)}}
+        ctx, p, errs = await new_page(b, bdb, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(800)
+        check("沒備份時提醒管理員", await p.is_visible("#backup-banner"))
+        async with p.expect_download() as dl: await p.click("#btn-backup-banner")
+        bpath = "/tmp/_smoke_backup.json"; await (await dl.value).save_as(bpath)
+        bk = json.load(open(bpath, encoding="utf-8"))
+        check("下載完整備份", len(bk["data"]["company_transactions"]) == 3 and bk["app"] == "company-ledger")
+        await p.evaluate("()=>{const d=JSON.parse(localStorage.getItem('__mockdb'));delete d.company_transactions.tx_b0;d.company_transactions.tx_b1.note='改過';localStorage.setItem('__mockdb',JSON.stringify(d));}")
+        await p.set_input_files("#restore-file", bpath); await p.wait_for_timeout(400)
+        await p.click("#confirm-ok-btn"); await p.wait_for_timeout(600)
+        d = (await mockdb(p))["company_transactions"]
+        check("還原補回不見的帳", "tx_b0" in d and d["tx_b0"]["createdBy"] == "人資")
+        check("還原不改現有的帳", d["tx_b1"]["note"] == "改過")
+        check("沒有 JS 錯誤（備份）", not errs, errs)
+        await ctx.close()
+
+        # 支出分類排行
+        ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
+        await staff_login(p)
+        txt = await p.inner_text("#breakdown-list")
+        check("支出分類排行", txt.index("房租") < txt.index("食材") and "70%" in txt, txt)
+        await ctx.close()
         await b.close()
 
     failed = [n for n, ok in results if not ok]

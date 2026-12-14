@@ -86,6 +86,13 @@ service cloud.firestore {
               && txId == 'auto_' + request.resource.data.amortizationId + '_' + request.resource.data.month)
         );
 
+      // 從完整備份還原：只有管理員、只能補回不存在的明細（create 本來就不能蓋掉現有資料），保留原本的經手人與請款狀態
+      allow create: if isAdmin()
+        && request.resource.data.id == txId
+        && (txId.matches('tx_.*') || txId.matches('auto_.*'))
+        && request.resource.data.restoredFromBackup is int
+        && validTx(request.resource.data);
+
       // 任何已存在的明細都不能被覆寫或改金額；只允許「作廢」標記
       // → 即使兩台裝置同時送出同一張自動攤提單，第二筆在資料庫層就會被拒絕
       // 刪除一律是「標記」：資料保留，管理員可在刪除紀錄看到並還原
@@ -161,6 +168,13 @@ service cloud.firestore {
         && request.resource.data.totalMonths is int && request.resource.data.totalMonths >= 0 && request.resource.data.totalMonths <= 360
         && request.resource.data.startMonth is string && request.resource.data.startMonth.matches('[0-9]{4}-[0-9]{2}')
         && request.resource.data.active == true;
+
+      // 從完整備份還原（可以是暫停中的規則）
+      allow create: if isAdmin()
+        && request.resource.data.id == ruleId
+        && ruleId.matches('rule_.*')
+        && request.resource.data.restoredFromBackup is int
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000000;
 
       // 只允許暫停 / 恢復，不允許事後改金額或起始月（要改請刪除後重建，避免歷史期數錯亂）
       allow update: if isAdmin()
