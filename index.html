@@ -2271,7 +2271,7 @@
           class="relative shrink-0 min-h-[52px] max-w-[11rem] px-3 py-1.5 rounded-xl border text-left transition-craft ${quickEditing
             ? "border-dashed border-[var(--expense)] bg-[var(--bad-bg)]" : "border-[var(--rule)] bg-[var(--paper)] hover:bg-[var(--tint-hover)]"}">
           <span class="block text-sm font-semibold text-[var(--ink)] truncate">${quickEditing ? "✕ " : ""}${escapeHTML(x.note || x.category)}</span>
-          <span class="block text-xs text-[var(--muted)] truncate">${escapeHTML(x.category)}　<span class="num ${x.type === "income" ? "text-[var(--income)]" : "text-[var(--expense)]"}">${x.type === "income" ? "+" : "−"}${formatCurrency(x.amount)}</span></span>
+          <span class="block text-xs truncate ${x.type === "income" ? "text-[var(--income)]" : "text-[var(--muted)]"}">${x.type === "income" ? "收入・" : ""}${escapeHTML(x.category)}</span>
         </button>`).join("");
     }
     function renderNoteSuggest() {
@@ -2288,9 +2288,9 @@
       if (!x) return;
       setTxType(x.type, x.category);
       document.getElementById("tx-note").value = x.note || "";
+      // 只帶入類型、分類、摘要；價格每次不同，金額留空讓人輸入
       const amt = document.getElementById("tx-amount");
-      amt.value = x.amount; amt.focus(); amt.select();
-      showToast(`已帶入「${x.note || x.category}」，確認金額後儲存`, "info");
+      amt.value = ""; amt.focus();
     });
     document.querySelectorAll("[data-date-shift]").forEach(b => b.addEventListener("click", () => {
       const d = new Date(); d.setDate(d.getDate() + Number(b.dataset.dateShift));

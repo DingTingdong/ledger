@@ -167,7 +167,8 @@ async def main():
         check("再記一筆留在記帳頁", await p.is_visible("#tx-amount") and await p.input_value("#tx-amount") == "")
         check("常用項目出現", await p.locator("[data-quick]").count() >= 1)
         await p.click("[data-quick]"); await p.wait_for_timeout(100)
-        check("常用項目帶入", await p.input_value("#tx-amount") == "240" and await p.input_value("#tx-note") == "雞蛋")
+        check("常用項目帶入（不帶金額）", await p.input_value("#tx-amount") == "" and await p.input_value("#tx-note") == "雞蛋"
+              and await p.evaluate("document.activeElement.id") == "tx-amount")
 
         # 月報
         await p.click(".nav-btn[data-tab=export]"); await p.evaluate("window.print = () => { window.__printed = true }")
