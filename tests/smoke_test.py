@@ -126,7 +126,7 @@ async def main():
         check("管理員記帳預設經手人", default_owner == d["settings"]["config"]["adminDefaultOwner"], default_owner)
 
         await p.click(".nav-btn[data-tab=export]"); await p.wait_for_timeout(200)
-        await p.fill("[data-cfg-new=staffNames]", "會計"); await p.click("[data-cfg-add=staffNames]")
+        await p.click("#cfg-edit-toggle"); await p.fill("[data-cfg-new=staffNames]", "會計"); await p.click("[data-cfg-add=staffNames]")
         await p.click("#cfg-save"); await p.wait_for_timeout(400)
         d = await mockdb(p)
         check("設定頁新增成員", "會計" in d["settings"]["config"]["staffNames"])
@@ -235,6 +235,22 @@ async def main():
         check("還原補回不見的帳", "tx_b0" in d and d["tx_b0"]["createdBy"] == "人資")
         check("還原不改現有的帳", d["tx_b1"]["note"] == "改過")
         check("沒有 JS 錯誤（備份）", not errs, errs)
+        await ctx.close()
+
+        # 設定頁防誤觸：沒按「增減名單」看不到刪除鈕；刪除要再確認；放棄修改要再確認
+        ctx, p, errs = await new_page(b, {}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(800); await p.click(".nav-btn[data-tab=export]"); await p.wait_for_timeout(200)
+        check("平常看不到刪除鈕", await p.locator("[data-cfg-del]").count() == 0 and not await p.is_visible("#cfg-reset"))
+        await p.click("#cfg-edit-toggle")
+        await p.click("[data-cfg-del=staffNames] >> nth=1"); await p.wait_for_timeout(100)
+        check("刪除後出現放棄修改", await p.is_visible("#cfg-reset"))
+        await p.click("#cfg-save"); await p.wait_for_timeout(150)
+        msg = await p.text_content("#confirm-message")
+        check("儲存前列出要刪的", "人資" in msg, msg)
+        await p.click("#confirm-cancel-btn"); await p.click("#cfg-reset"); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(150)
+        check("放棄修改恢復名單", "人資" in await p.inner_text("#cfg-editor") and await p.locator("[data-cfg-del]").count() == 0)
+        check("備份還原收起來", not await p.is_visible("#btn-restore"))
+        check("沒有 JS 錯誤（設定防誤觸）", not errs, errs)
         await ctx.close()
 
         # 支出分類排行
