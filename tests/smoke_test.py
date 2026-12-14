@@ -191,6 +191,23 @@ async def main():
         await p.wait_for_timeout(800)
         check("管理員重開不被登出", not await p.evaluate("document.getElementById('app-shell').classList.contains('hidden')"))
         await ctx.close()
+
+        # 金額欄算式、複製一筆、跨月份搜尋、年度圖
+        ctx, p, errs = await new_page(b)
+        await staff_login(p)
+        await p.click(".nav-btn[data-tab=add]")
+        await p.fill("#tx-amount", "120+80"); await p.click('[data-calc-key="*"]'); await p.keyboard.type("2")
+        check("金額欄算式預覽", await p.text_content("#tx-amount-result") == "= $280")
+        await p.fill("#tx-note", "三張收據"); await p.check("#tx-unclaimed"); await p.click("#btn-submit-tx"); await p.wait_for_timeout(400)
+        d = await mockdb(p); tx = next(t for t in d["company_transactions"].values() if t.get("note") == "三張收據")
+        check("算式存成結果", tx["amount"] == 280, tx["amount"])
+        await p.click(".nav-btn[data-tab=add]"); await p.fill("#tx-amount", "12+"); await p.click("#btn-submit-tx"); await p.wait_for_timeout(200)
+        check("算式不完整擋下", "看不懂" in await last_toast(p))
+        await p.click(".nav-btn[data-tab=overview]"); await p.click(f"[data-open-tx={tx['id']}]"); await p.wait_for_timeout(150)
+        await p.click("#edit-copy-btn"); await p.wait_for_timeout(200)
+        check("複製一筆", await p.input_value("#tx-amount") == "280" and await p.input_value("#tx-note") == "三張收據")
+        check("沒有 JS 錯誤（算式/複製）", not errs, errs)
+        await ctx.close()
         await b.close()
 
     failed = [n for n, ok in results if not ok]
