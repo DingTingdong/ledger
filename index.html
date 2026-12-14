@@ -2864,20 +2864,19 @@
       return "loss";
     }
     const MASCOT_TIERS = {
-      empty:  { img: "books", text: "還沒記帳", alt: "奶蛙拿著記帳本，等大家記帳" },
-      rich:   { img: "rich", text: "大賺！", alt: "本月大賺，奶蛙戴皇冠坐在金幣堆上" },
-      profit: { img: "profit", text: "有賺錢", alt: "本月有盈餘，奶蛙很開心" },
-      even:   { img: "even", text: "剛好打平", alt: "本月收支打平，奶蛙拿計算機比 OK" },
-      loss:   { img: "loss",   text: "有點虧", alt: "本月小虧，奶蛙看著快空的錢包苦笑" },
-      danger: { img: "danger",   text: "快破產了", alt: "本月虧損接近破產線，奶蛙抱頭看帳單" },
-      broke:  { img: "broke",   text: "破產了", alt: "本月虧損超過破產線，奶蛙坐在地上拿著空錢包" }
+      empty:  { img: "books" },
+      rich:   { img: "rich" },
+      profit: { img: "profit" },
+      even:   { img: "even" },
+      loss:   { img: "loss" },
+      danger: { img: "danger" },
+      broke:  { img: "broke" }
     };
     function renderMascot(net) {
       const tier = mascotTier(net), t = MASCOT_TIERS[tier];
       const wrap = document.getElementById("mascot-wrap"), img = document.getElementById("mascot");
       const src = `icons/mascot-${t.img}.webp`;
       if (!img.src.endsWith(src)) img.src = src;
-      img.alt = t.alt;
       wrap.className = `mascot-wrap tier-${tier}`;
     }
 
