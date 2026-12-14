@@ -140,6 +140,41 @@ async def main():
             for tab in ("overview", "add", "amortization", "export"):
                 await p.click(f".nav-btn[data-tab={tab}]"); await p.wait_for_timeout(200)
                 await p.screenshot(path=str(out / f"admin_{tab}.png"), full_page=True)
+        # 預算
+        await p.click(".nav-btn[data-tab=export]"); await p.wait_for_timeout(200)
+        await p.fill("[data-cfg-budget=食材]", "1000"); await p.click("#cfg-save"); await p.wait_for_timeout(400)
+        d = await mockdb(p)
+        check("設定預算", d["settings"]["config"].get("budgets", {}).get("食材") == 1000)
+
+        # 回到本月、滑動切換月份（2026 年資料在別的月份）
+        await p.click(".nav-btn[data-tab=overview]"); await p.wait_for_timeout(200)
+        await p.click("#btn-prev-month"); await p.wait_for_timeout(200)
+        check("回到本月按鈕出現", await p.is_visible("#btn-this-month"))
+        await p.click("#btn-this-month"); await p.wait_for_timeout(200)
+        check("回到本月", await p.is_hidden("#btn-this-month"))
+
+        # 結帳鎖定：鎖住本月後不能新增
+        await p.click("#btn-lock-month"); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(400)
+        check("結帳鎖定", await p.is_visible("#month-lock-tag"))
+        await p.click(".nav-btn[data-tab=add]"); await p.fill("#tx-amount", "50"); await p.click("#btn-submit-tx"); await p.wait_for_timeout(300)
+        check("鎖定月份不能新增", "已結帳" in await last_toast(p))
+        await p.click(".nav-btn[data-tab=overview]"); await p.click("#btn-lock-month"); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(400)
+        check("解除鎖定", await p.is_hidden("#month-lock-tag"))
+
+        # 常用項目＋再記一筆
+        await p.click(".nav-btn[data-tab=add]")
+        await p.fill("#tx-amount", "240"); await p.fill("#tx-note", "雞蛋"); await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
+        check("再記一筆留在記帳頁", await p.is_visible("#tx-amount") and await p.input_value("#tx-amount") == "")
+        check("常用項目出現", await p.locator("[data-quick]").count() >= 1)
+        await p.click("[data-quick]"); await p.wait_for_timeout(100)
+        check("常用項目帶入", await p.input_value("#tx-amount") == "240" and await p.input_value("#tx-note") == "雞蛋")
+
+        # 月報
+        await p.click(".nav-btn[data-tab=export]"); await p.evaluate("window.print = () => { window.__printed = true }")
+        await p.click("#btn-print-report"); await p.wait_for_timeout(200)
+        report = await p.inner_text("#print-report")
+        check("產生月報", await p.evaluate("window.__printed === true") and "月報" in report and "未請款清單" in report)
+
         check("沒有 JS 錯誤（管理員）", not errs, errs)
         await ctx.close()
 

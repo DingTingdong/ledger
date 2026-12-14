@@ -354,14 +354,15 @@
       <!-- ================================================================= -->
       <section id="tab-overview" class="space-y-4">
 
-        <!-- 月份選擇器 -->
-        <div class="bg-[var(--surface)] rounded-2xl p-1.5 border border-[var(--rule)] flex items-center justify-between">
+        <!-- 月份選擇器（月份列與摘要卡可以左右滑動切換月份） -->
+        <div id="month-bar" class="bg-[var(--surface)] rounded-2xl p-1.5 border border-[var(--rule)] flex items-center justify-between">
           <button id="btn-prev-month" type="button" aria-label="上個月" class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-[var(--paper)] active:scale-[0.96] text-[var(--ink)] transition-craft">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
           </button>
           <div class="text-center">
             <span id="current-month-label" class="num text-base font-semibold text-[var(--ink)]">2026年 12月</span>
             <span id="month-lock-tag" class="hidden mt-0.5 items-center justify-center gap-1 text-xs font-semibold text-[var(--stamp)]"><svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path stroke-linecap="round" d="M8 11V7a4 4 0 018 0v4"/></svg>已結帳</span>
+            <button id="btn-this-month" type="button" class="hidden hit mx-auto mt-0.5 text-xs font-semibold text-[var(--stamp)]">回到本月</button>
           </div>
           <button id="btn-next-month" type="button" aria-label="下個月" class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-[var(--paper)] active:scale-[0.96] text-[var(--ink)] transition-craft">
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
@@ -369,7 +370,7 @@
         </div>
 
         <!-- 本月財務摘要：會計報表式（收入、支出、結餘雙底線） -->
-        <div class="bg-[var(--surface)] rounded-2xl px-5 pt-4 pb-5 border border-[var(--rule)]">
+        <div id="summary-card" class="bg-[var(--surface)] rounded-2xl px-5 pt-4 pb-5 border border-[var(--rule)]">
           <div class="flex items-center justify-between mb-3">
             <span class="text-sm font-bold text-[var(--ink)]">本月收支 <span id="month-badge" class="ml-1 text-xs font-medium text-[var(--muted)]">當月統計</span></span>
             <button id="btn-open-year" type="button" class="hit -mr-1 px-1 text-xs font-semibold text-[var(--stamp)] hover:underline underline-offset-4">看全年 ›</button>
@@ -1779,6 +1780,7 @@
 
       renderLockUI();
       renderBudget(monthAllTxs);
+      document.getElementById("btn-this-month").classList.toggle("hidden", monthKey === nowKey);
 
       const mascot = document.getElementById("mascot");
       if (monthAllTxs.length === 0) {
@@ -2798,6 +2800,21 @@
       renderAmortizations();
     }
     document.getElementById("btn-prev-month").addEventListener("click", () => shiftMonth(-1));
+    document.getElementById("btn-this-month").addEventListener("click", () => {
+      const now = new Date();
+      state.currentYear = now.getFullYear(); state.currentMonth = now.getMonth() + 1;
+      subscribeMonth(); renderOverview(); renderAmortizations();
+    });
+    // 左右滑動切換月份（只在月份列與摘要卡上，不會跟篩選列的橫向捲動衝突）
+    ["month-bar", "summary-card"].forEach(id => {
+      const el = document.getElementById(id);
+      let sx = 0, sy = 0, t0 = 0;
+      el.addEventListener("touchstart", (e) => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; t0 = Date.now(); }, { passive: true });
+      el.addEventListener("touchend", (e) => {
+        const t = e.changedTouches[0]; const dx = t.clientX - sx, dy = t.clientY - sy;
+        if (Math.abs(dx) > 60 && Math.abs(dy) < 45 && Date.now() - t0 < 700) shiftMonth(dx < 0 ? 1 : -1);
+      }, { passive: true });
+    });
     document.getElementById("btn-next-month").addEventListener("click", () => shiftMonth(1));
 
     document.getElementById("unclaimed-banner").addEventListener("click", () => {

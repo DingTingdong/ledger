@@ -50,7 +50,8 @@ HANDOVER.md               本文件
 | 修改明細 | 24 小時內、未請款 | 都可以 |
 | 刪除明細（軟刪除） | 24 小時內 | 都可以；可還原 |
 | 請款（不可逆） | ✅ | ✅ |
-| 改經手人、固定攤提規則、名單與分類、看刪除紀錄與裝置紀錄 | ❌ | ✅ |
+| 改經手人、固定攤提規則、名單與分類、預算、看刪除紀錄與裝置紀錄 | ❌ | ✅ |
+| 結帳鎖定／解除（鎖定月份不能新增、修改、刪除、改經手人；請款仍可） | ❌ | ✅ |
 
 ## 五、資料結構（Firestore）
 
@@ -64,10 +65,13 @@ HANDOVER.md               本文件
 `title, amount, category, dayOfMonth(1-28), startMonth, totalMonths(0=不限), active, catchUpFrom, createdBy, createdAt`
 
 ### `settings/config`：名單與分類（管理員在「匯出與設定」頁維護）
-`staffNames[], expenseCategories[], incomeCategories[], amortCategories[], categoryHints{分類:說明}, adminDefaultOwner`
+`staffNames[], expenseCategories[], incomeCategories[], amortCategories[], categoryHints{分類:說明}, adminDefaultOwner, budgets{支出分類:每月預算}`
 - 登入前也能讀（規則 `allow read: if true`），所以登入選單是最新的。
 - 不存在時網頁用 `index.html` 裡的預設值，管理員第一次登入會自動建立。
 - 規則的 `staffNames()` 也讀這份；檔案不存在時用預設 `['總務','人資','主任']`。
+
+### `settings/locks`：結帳鎖定
+`months[]`（已鎖定的 "YYYY-MM"）、`log[]`（{month, action:"lock"|"unlock", at}）。只有管理員能寫；規則的 `isLocked()` 讀這份。**不會自動鎖**，一定是管理員在總覽按「結帳鎖定這個月」。
 
 ### `access_log/{log_...}`：登入／換人紀錄（只能新增；管理員可讀、可清除 3 個月前的）
 
@@ -87,6 +91,11 @@ HANDOVER.md               本文件
 6. **樣式**：Tailwind 在 `tools/build_css.py` 事先產生後內嵌在 `<style id="tw-css">`（標記 `TAILWIND:START/END` 之間）。顏色用 CSS 變數（`--paper --surface --ink --muted --income --expense --stamp …`），深色模式在 `@media (prefers-color-scheme: dark)` 換變數值。
 7. **金額字太長**：`fitNumbers()` 自動縮字級，標籤維持橫排。
 8. **奶蛙**：本月有收支時顯示；盈餘 > 0 開心，否則煩惱。
+9. **結帳鎖定**：`isMonthLocked()` 擋住畫面上的新增／修改／刪除／改經手人／還原；自動攤提也不補扣已鎖月份；資料庫規則 `isLocked()` 再擋一次。
+10. **常用項目**：存在各裝置的 `localStorage["company_ledger_801d1_quick"]`（不上雲端），每次儲存累計次數，記一筆頁顯示前 8 個；「整理」可刪。
+11. **月報**：`buildMonthReport()` 產生 HTML 放進 `#print-report`，用 `@media print` 只印這塊，再 `window.print()`（手機可選「存成 PDF」）。
+12. **預算**：`BUDGETS` 來自設定檔；總覽「本月預算」卡 8 成以上橘色、超過紅色；記一筆的分類說明會顯示剩餘預算。
+13. **月份切換**：月份列與摘要卡可左右滑動；不在本月時出現「回到本月」。
 
 ## 八、常見狀況處理
 
@@ -113,3 +122,4 @@ HANDOVER.md               本文件
 - 一般成員共用一個帳號，資料庫分不出總務、人資、主任誰是誰；靠「裝置與使用過的名字」與刪除紀錄事後追查。
 - 收據照片沒有做（Firebase Storage 需付費方案）。
 - 這裡的自動測試用假 Firebase，測不到資料庫規則；規則要在控制台的規則遊樂場測。
+- 常用項目存在各裝置，換手機或清除瀏覽器資料會重新累積。
