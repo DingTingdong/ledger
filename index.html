@@ -289,7 +289,7 @@
     </div>
   </div>
 
-  <!-- 畫面 1：公司通行密碼與經手人身分登入卡片                              -->
+  <!-- 畫面 1：公司密碼與經手人身分登入卡片                              -->
   <!-- ===================================================================== -->
   <div id="login-screen" class="min-h-screen flex flex-col items-center justify-center p-4 max-w-2xl mx-auto">
     <div class="w-full max-w-[420px] bg-[var(--surface)] rounded-2xl border border-[var(--rule)] p-6 sm:p-7">
@@ -307,11 +307,11 @@
 
       <div id="inapp-browser-warning" class="hidden mb-5 p-3.5 rounded-xl bg-[var(--bad-bg)] border border-[var(--bad-line)] text-xs leading-relaxed text-[var(--ink)]">
         <div class="font-bold mb-1">建議改用 Chrome 或 Safari 開啟</div>
-        <div class="text-[var(--muted)]">在 LINE 裡打開不會記住登入，每次都要重新輸入密碼。點右上角「⋯」選「用預設瀏覽器開啟」，再把帳本加到主畫面，之後就不用再輸入了。</div>
+        <div class="text-[var(--muted)]">在 LINE 裡打開，每次都要重打密碼。點右上角「⋯」→「用預設瀏覽器開啟」，再加到主畫面就好。</div>
       </div>
       <h1 class="text-xl font-bold tracking-tight text-[var(--ink)]">登入帳本</h1>
       <p class="text-xs text-[var(--muted)] mt-1.5 leading-relaxed">
-        請選擇經手人並輸入公司通行密碼，每筆收支都會自動標記經手人，方便團隊即時對帳。
+        選你的名字，輸入公司密碼。
       </p>
 
       <form id="login-form" class="mt-6 space-y-4">
@@ -335,8 +335,8 @@
 
         <div class="relative">
           <div id="login-password-wrap">
-          <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">公司通行密碼</label>
-          <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司通行密碼"
+          <label for="login-password" id="login-password-label" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">公司密碼</label>
+          <input type="password" id="login-password" required autocomplete="current-password" placeholder="請輸入公司密碼"
             class="w-full px-3.5 py-3 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
         </div>
           <!-- 管理員模式：佔用同一個位置，避免登入框高度改變造成畫面跳動 -->
@@ -344,7 +344,7 @@
             <svg class="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
             <div class="text-xs leading-relaxed">
               <div id="google-note-title" class="font-bold text-[var(--ink)]">以管理員 Google 帳號驗證</div>
-              <div id="google-note-body" class="text-[var(--muted)]">不需輸入帳本密碼，按下方按鈕後選擇您的 Google 帳號</div>
+              <div id="google-note-body" class="text-[var(--muted)]">按下方按鈕，用你的 Google 帳號登入</div>
             </div>
           </div>
         </div>
@@ -390,7 +390,7 @@
     <!-- 雲端權限或網路錯誤警告橫幅 -->
     <div id="firestore-error-banner" class="hidden mx-4 sm:mx-6 mt-4 p-3.5 rounded-xl bg-[var(--bad-bg)] border border-[var(--bad-line)] text-xs text-[var(--expense)] leading-relaxed">
       <div class="font-bold mb-1">⚠️ 雲端資料庫連線受阻</div>
-      <p id="firestore-error-msg">無法讀取或寫入 Firestore 資料。若距離建立資料庫已超過 30 天，請前往 Firebase 控制台「Firestore Database → 規則」將讀寫權限延長或更新。</p>
+      <p id="firestore-error-msg">讀不到雲端資料。先檢查網路；一直這樣的話，請管理員檢查 Firebase 的資料庫規則。</p>
     </div>
 
     <!-- 主要內容區塊 -->
@@ -590,7 +590,7 @@
             </div>
           </div>
           <div id="year-chart" class="relative"></div>
-          <p class="text-xs text-[var(--muted)] mt-1">點長條看當月數字，下方表格有完整數字。</p>
+          <p class="text-xs text-[var(--muted)] mt-1">點長條看當月數字。</p>
         </div>
 
         <div class="bg-[var(--surface)] rounded-2xl border border-[var(--rule)] overflow-hidden">
@@ -732,16 +732,16 @@
             <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
           </div>
           <div>
-            <h3 class="text-sm font-bold text-[var(--ink)]">大筆支出分月攤、固定支出自動記</h3>
+            <h3 class="text-sm font-bold text-[var(--ink)]">大筆金額分月記、固定收支自動記</h3>
             <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">
-              工程款、年終獎金、大型家電汰換這類一次付出的大錢，可以分成幾個月平均記，每個月的帳才不會忽高忽低。房租這種每月固定的支出也可以設在這裡，每月自動記上。
+              一次付（或收）的大筆金額分幾個月記，或每月固定的房租，都設在這裡，每月自動記。
             </p>
           </div>
         </div>
 
         <!-- 非管理員提示 -->
         <div id="amort-admin-notice" class="hidden bg-[var(--surface)] rounded-2xl p-4 border border-[var(--rule)] text-xs text-[var(--muted)] leading-relaxed">
-          <strong class="text-[var(--ink)]">固定攤提規則僅限管理員設定。</strong>每月自動入帳不受影響，任何成員開啟帳本都會照常扣款。如需新增或調整，請聯絡管理員。
+          <strong class="text-[var(--ink)]">只有管理員能新增或修改。</strong>每月一樣會自動記帳。
         </div>
 
         <!-- 新增固定攤提表單 -->
@@ -890,7 +890,7 @@
         <div id="admin-backup-card" class="hidden bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3">
           <div>
             <h2 class="text-base font-bold text-[var(--ink)]">完整備份</h2>
-            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">下載全部資料（帳目、刪除紀錄、固定攤提、名單分類、結帳鎖定）。建議每月一次，存到 Google 雲端硬碟。</p>
+            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">下載全部資料，建議每月一次，存到 Google 雲端硬碟。</p>
             <p id="backup-last" class="text-xs font-semibold text-[var(--ink)] mt-2">上次備份：還沒有</p>
           </div>
           <button id="btn-backup" type="button" class="w-full min-h-[48px] py-3 px-4 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-semibold text-sm rounded-xl transition-craft flex items-center justify-center gap-2">
@@ -903,7 +903,7 @@
               <svg class="w-4 h-4 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
             </summary>
             <div class="space-y-2 pt-2">
-              <p class="text-xs text-[var(--muted)] leading-relaxed">還原只會補回資料庫裡<strong class="text-[var(--ink)]">不見的</strong>資料，現有的帳一筆都不會被改。選檔案後還會再問一次。</p>
+              <p class="text-xs text-[var(--muted)] leading-relaxed">只補回不見的資料，現有的帳不會被改。</p>
               <button id="btn-restore" type="button" class="w-full min-h-[44px] py-3 px-4 bg-[var(--paper)] hover:bg-[var(--tint-hover)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft">選擇備份檔…</button>
             </div>
           </details>
@@ -917,7 +917,7 @@
               <h2 class="text-base font-bold text-[var(--ink)]">經手人與分類</h2>
               <button id="cfg-edit-toggle" type="button" aria-pressed="false" class="min-h-[40px] px-3.5 shrink-0 rounded-xl border border-[var(--rule)] bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-xs font-semibold text-[var(--ink)] transition-craft">增減名單</button>
             </div>
-            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">要新增或刪除名字、分類，先按「增減名單」。改完按「儲存設定」才會生效，刪掉的不影響已經記好的帳。</p>
+            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">先按「增減名單」，改完按「儲存設定」。已記好的帳不受影響。</p>
           </div>
           <div id="cfg-editor" class="space-y-5"></div>
           <div class="flex gap-2.5">
@@ -932,7 +932,7 @@
             <h2 class="text-base font-bold text-[var(--ink)]">刪除紀錄</h2>
             <span id="trash-count" class="text-xs text-[var(--muted)] tabular-nums">0 筆</span>
           </div>
-          <p class="text-xs text-[var(--muted)] leading-relaxed">刪除的帳不會真的消失，會留在這裡。可以看到是誰、用哪台裝置、什麼時候刪的，也可以還原。</p>
+          <p class="text-xs text-[var(--muted)] leading-relaxed">刪掉的帳會留在這裡，看得到誰、哪台裝置、何時刪的，也可以還原。</p>
           <div id="trash-list" class="space-y-2"></div>
         </div>
 
@@ -942,7 +942,7 @@
             <h2 class="text-base font-bold text-[var(--ink)]">裝置與使用過的名字</h2>
             <span id="device-count" class="text-xs text-[var(--muted)] tabular-nums">0 台</span>
           </div>
-          <p class="text-xs text-[var(--muted)] leading-relaxed">每台手機或電腦第一次打開帳本時會得到一個編號。同一台裝置用過不只一個名字，就會標出來，可能是借用或冒用。清除瀏覽器資料會讓編號重新產生，所以只能當參考。</p>
+          <p class="text-xs text-[var(--muted)] leading-relaxed">每台裝置有一個編號，同一台用過不同名字會標出來。清除瀏覽器資料編號會變，只能參考。</p>
           <div id="device-list" class="space-y-2"></div>
           <button id="btn-purge-logs" type="button" class="w-full min-h-[44px] rounded-xl text-xs font-semibold text-[var(--expense)] border border-[var(--rule)] hover:bg-[var(--bad-bg)] transition-craft">清除 3 個月前的登入紀錄</button>
         </div>
@@ -950,25 +950,17 @@
         <!-- 雲端連線與健康檢查狀態 -->
         <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3.5">
           <div class="flex items-center justify-between">
-            <h2 class="text-base font-bold text-[var(--ink)]">雲端資料庫健康檢查</h2>
+            <h2 class="text-base font-bold text-[var(--ink)]">連線狀態</h2>
             <span id="health-status-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">連線正常</span>
           </div>
 
           <div class="bg-[var(--paper)] rounded-xl p-3.5 border border-[var(--rule)] space-y-2.5 text-xs">
             <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">Firebase 專案 ID</span>
-              <span class="font-mono font-bold text-[var(--ink)]">company-ledger-801d1</span>
-            </div>
-            <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">驗證模式</span>
-              <span id="settings-auth-mode" class="font-bold text-[var(--ink)]">-</span>
-            </div>
-            <div class="flex justify-between items-center">
               <span class="text-[var(--muted)]">登入身分</span>
               <span id="settings-role" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">當前登入經手人</span>
+              <span class="text-[var(--muted)]">目前經手人</span>
               <span id="settings-operator" class="font-bold text-[var(--ink)]">-</span>
             </div>
             <div class="flex justify-between items-center">
@@ -976,13 +968,13 @@
               <span id="settings-total-tx" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 筆</span>
             </div>
             <div class="flex justify-between items-center">
-              <span class="text-[var(--muted)]">雲端攤提規則數</span>
+              <span class="text-[var(--muted)]">固定攤提</span>
               <span id="settings-total-amort" class="font-mono font-semibold text-[var(--ink)] tabular-nums">0 項</span>
             </div>
           </div>
 
           <button id="btn-health-check" type="button" class="w-full min-h-[44px] py-2.5 px-4 bg-[var(--surface)] hover:bg-[var(--tint)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft">
-            立即測試雲端讀取狀態
+            測試連線
           </button>
         </div>
 
@@ -1936,7 +1928,7 @@
       if (isMonthLocked(key)) {
         showConfirm("解除結帳鎖定？", `解除後，${label}的帳又可以新增、修改、刪除。`, () => setMonthLock(key, false), { okText: "解除鎖定" });
       } else {
-        showConfirm("結帳鎖定這個月？", `鎖定後，${label}的帳不能再新增、修改、刪除，也不能改經手人（請款仍可以）。之後可以隨時解除。`, () => setMonthLock(key, true), { okText: "結帳鎖定", okTone: "ok" });
+        showConfirm("結帳鎖定這個月？", `鎖定後，${label}的帳不能新增、修改、刪除（請款還可以），之後可以解除。`, () => setMonthLock(key, true), { okText: "結帳鎖定", okTone: "ok" });
       }
     });
 
@@ -1977,7 +1969,7 @@
         case "auth/invalid-credential":
         case "auth/wrong-password":
         case "auth/invalid-login-credentials":
-          return state.loginRole === "admin" ? "管理員密碼錯誤，請重新確認" : "公司通行密碼錯誤，請重新確認";
+          return state.loginRole === "admin" ? "管理員密碼錯誤，請重新確認" : "公司密碼錯誤，請重新確認";
         case "auth/user-not-found":
           return state.loginRole === "admin" ? "Firebase 尚未建立管理員帳號" : "Firebase 尚未建立公司共用帳號，請聯絡管理員";
         case "auth/operation-not-allowed":
@@ -2485,7 +2477,7 @@
     });
     document.getElementById("cfg-reset").addEventListener("click", () => {
       if (!cfgDirty()) return;
-      showConfirm("放棄修改", "剛剛改的名單、分類、預算都不會儲存，回到原本的設定。", () => {
+      showConfirm("放棄修改", "剛剛改的都不會儲存。", () => {
         cfgEditing = false; renderSettingsEditor(true); showToast("已回到原本的設定", "info");
       }, { okText: "放棄修改" });
     });
@@ -3471,7 +3463,7 @@
         if (needCfg) { try { await withOfflineTimeout(setDoc(doc(db, ...CONFIG_REF_PATH), cfg), 15000); } catch { extraFail++; } }
         if (needLocks) { try { await withOfflineTimeout(setDoc(doc(db, ...LOCKS_PATH), locks), 15000); } catch { extraFail++; } }
         const fail = a.fail + b.fail + extraFail;
-        if (fail) showToast(`補回 ${a.ok + b.ok} 筆，${fail} 筆失敗。請確認資料庫規則是最新版，再按一次還原（已補回的不會重複）`, "error");
+        if (fail) showToast(`補回 ${a.ok + b.ok} 筆，${fail} 筆失敗。請確認資料庫規則是最新版，再按一次`, "error");
         else showToast(`還原完成：補回 ${a.ok} 筆帳${b.ok ? `、${b.ok} 條固定攤提` : ""}`, "success");
       }, { okText: "開始還原", okTone: "ok" });
     }
@@ -3501,7 +3493,7 @@
       if (!wantAdmin) { try { localStorage.setItem(LAST_STAFF_KEY, operator); } catch {} }
 
       if (AUTH_MODE === "pin") {
-        if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司通行密碼錯誤，請重新確認"; return; }
+        if (pwd.trim() !== String(COMPANY_PIN)) { errorEl.textContent = "公司密碼錯誤，請重新確認"; return; }
         errorEl.textContent = "";
         enterApp(operator, wantAdmin);
         writeAccessLog(operator);
@@ -3586,7 +3578,7 @@
     document.getElementById("switch-modal").addEventListener("click", (e) => { if (e.target.id === "switch-modal") closeSwitchModal(); });
     document.getElementById("switch-logout-btn").addEventListener("click", () => {
       closeSwitchModal();
-      showConfirm("登出這台裝置", "登出後，下次要重新輸入公司通行密碼才能進入。只是換人記帳的話，直接點名字就好。", () => { logoutApp(); });
+      showConfirm("登出這台裝置", "下次要重新輸入公司密碼。只是換人記帳，直接點名字就好。", () => { logoutApp(); });
     });
 
     document.getElementById("btn-logout-switch").addEventListener("click", () => {
@@ -3944,7 +3936,7 @@
         if (!tx || !isUnclaimed(tx)) return;
         showConfirm(
           "確認已請款？",
-          `「${tx.note || tx.category}」${formatCurrency(tx.amount)}\n確認後會標記為已請款，之後無法改回未請款。`,
+          `「${tx.note || tx.category}」${formatCurrency(tx.amount)}\n標記後不能改回未請款。`,
           async () => {
             try {
               const __r = await withOfflineTimeout(updateDoc(doc(db, TX_COL, tx.id), {
@@ -3969,7 +3961,7 @@
       if (!canDeleteTx(tx)) { showToast("超過 24 小時的明細僅限管理員刪除", "error"); return; }
 
       if (tx.isAutoAmortization) {
-        showConfirm("作廢自動攤提", "這筆是自動攤提。作廢後會從帳本與統計中移除，且本月不會再自動補扣。確定要作廢嗎？", async () => {
+        showConfirm("作廢自動攤提", "作廢後會從帳本和統計移除，這個月也不會再自動補記。", async () => {
           try {
             const __r = await withOfflineTimeout(updateDoc(doc(db, TX_COL, txId), {
               voided: true, voidedBy: state.operatorName, voidedAt: Date.now(),
@@ -3984,7 +3976,7 @@
         return;
       }
 
-      showConfirm("刪除明細", "確定要刪除這筆嗎？刪除後所有人的畫面都會移除，管理員可以在「刪除紀錄」看到並還原。", async () => {
+      showConfirm("刪除明細", "刪除後所有人都看不到，管理員可以在「刪除紀錄」還原。", async () => {
         try {
           const __r = await withOfflineTimeout(updateDoc(doc(db, TX_COL, txId), {
             deleted: true, deletedBy: state.operatorName, deletedAt: Date.now(),
@@ -4140,8 +4132,7 @@
       };
 
       if (backfill > 0) {
-        const n = totalMonths > 0 ? Math.min(backfill, totalMonths) : backfill;
-        showConfirm("起始月份早於本月", `起始月份是 ${startMonth}，建立後會一次補入帳 ${startMonth} 起到上個月的 ${n} 期（加上本月共 ${totalMonths > 0 ? Math.min(backfill + 1, totalMonths) : backfill + 1} 期）。確定要建立嗎？`, doCreate);
+        showConfirm("起始月份早於本月", `建立後會一次補記${ymText(startMonth)}到這個月，共 ${totalMonths > 0 ? Math.min(backfill + 1, totalMonths) : backfill + 1} 期。`, doCreate);
       } else {
         doCreate();
       }
@@ -4251,7 +4242,7 @@
         for (let m = c.month; m <= nowKey && m <= ruleLastMonth(rule); m = addMonths(m, 1)) {
           if (isMonthLocked(m)) { showToast(`${ymText(m)}已結帳鎖定，要先解除才能刪這筆異動`, "error"); return; }
         }
-        showConfirm("刪除這筆人數異動", `${c.month} ${c.delta > 0 ? `加入 ${c.delta} 人` : `離開 ${-c.delta} 人`}。刪除後，已經記的金額會自動調整回來。`, async () => {
+        showConfirm("刪除這筆人數異動", `${ymText(c.month)} ${c.delta > 0 ? `加入 ${c.delta} 人` : `離開 ${-c.delta} 人`}。刪除後，已記的金額會自動調回來。`, async () => {
           try { await saveHcChanges(rule, (rule.changes || []).filter(x => x.id !== c.id), "已刪除這筆異動，金額會自動調整"); }
           catch (err) { console.error(err); showToast(`刪除失敗${permissionHint(err)}`, "error"); }
         });
@@ -4278,7 +4269,7 @@
       const delBtn = e.target.closest("[data-delete-amort]");
       if (delBtn) {
         const ruleId = delBtn.dataset.deleteAmort;
-        showConfirm("刪除攤提規則", "確定要刪除此固定攤提規則嗎？（已產生的歷史扣款紀錄會保留）", async () => {
+        showConfirm("刪除攤提規則", "已經記好的帳會保留，之後不再自動記。", async () => {
           try {
             const __r = await withOfflineTimeout(deleteDoc(doc(db, AMORT_COL, ruleId)));
             showToast(savedMsg(__r, "已刪除固定攤提規則"), "info");
@@ -4313,7 +4304,7 @@
     document.getElementById("btn-purge-logs").addEventListener("click", () => {
       if (!state.isAdmin) return;
       const cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
-      showConfirm("清除舊的登入紀錄", "會永久刪除 3 個月前的登入與換人紀錄，無法復原。帳目本身不受影響。", async () => {
+      showConfirm("清除舊的登入紀錄", "會永久刪除 3 個月前的登入紀錄，帳目不受影響。", async () => {
         try {
           const snap = await getDocs(query(collection(db, ACCESS_COL), where("at", "<", cutoff)));
           if (snap.empty) { showToast("沒有 3 個月前的紀錄", "info"); return; }
@@ -4340,10 +4331,10 @@
       try {
         await getDocs(query(collection(db, TX_COL), limit(1)));
         setConnectionState("online");
-        showToast("雲端資料庫 (company-ledger-801d1) 讀取正常", "success");
+        showToast("雲端連線正常", "success");
       } catch (err) {
         setConnectionState("error", `連線測試失敗${permissionHint(err)}`);
-        showToast("雲端連線異常，請檢查網路或 Firestore 規則", "error");
+        showToast("雲端連線異常，請檢查網路", "error");
       }
     });
 
@@ -4409,7 +4400,7 @@
     document.getElementById("login-company-name").textContent = COMPANY_NAME;
     document.getElementById("header-company-name").textContent = COMPANY_NAME;
     document.getElementById("amort-start-month").value = realNowMonthKey();
-    document.getElementById("settings-auth-mode").textContent = AUTH_MODE === "firebase" ? "Firebase 帳號驗證（正式）" : "前端密碼（測試用）";
+
     document.getElementById("login-mode-text").textContent = AUTH_MODE === "firebase" ? "帳號驗證" : "測試模式";
 
     const savedSession = readSession();
