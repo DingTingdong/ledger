@@ -169,6 +169,7 @@ HANDOVER.md               本文件
 ## 九、不要做的事
 
 - 不要放回 `cdn.tailwindcss.com`（手機上非常慢）。
+- 日期／月份欄的箭頭是自己用 CSS 畫的（`appearance:none` + 背景 SVG）；不要拿掉，手機內建的箭頭位置會歪。這裡的電腦版 Chrome 測不出手機原生控制項的樣子。
 - 不要把管理員 Gmail、密碼寫進任何提交到 GitHub 的檔案。
 - 不要改文件 ID 格式、不要真的刪除帳目、不要讓請款能改回未請款。
 - 不要一開頁就讀整個 `company_transactions`。

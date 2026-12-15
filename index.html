@@ -152,6 +152,17 @@
     }
 
     details > summary::-webkit-details-marker { display: none; }
+    /* 日期／月份欄：不用手機內建的箭頭（各家位置不一、常常歪），改成自己畫、垂直置中 */
+    input[type="date"], input[type="month"] {
+      -webkit-appearance: none; appearance: none; position: relative;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237A7F7B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; background-size: 16px 16px;
+      padding-right: 32px !important; line-height: 1.25; text-align: left;
+    }
+    input[type="date"]::-webkit-calendar-picker-indicator, input[type="month"]::-webkit-calendar-picker-indicator {
+      position: absolute; inset: 0; width: auto; height: auto; margin: 0; padding: 0; opacity: 0; cursor: pointer;
+    }
+    input[type="date"]::-webkit-date-and-time-value, input[type="month"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+    input[type="date"]::-webkit-inner-spin-button, input[type="month"]::-webkit-inner-spin-button { display: none; }
     /* ---------- 奶蛙心情：依本月盈虧換圖 ---------- */
     .mascot-wrap { position: relative; flex-shrink: 0; margin-bottom: -4px; }
   </style>
@@ -652,9 +663,9 @@
                 <!-- 日期與「今天／昨天」同一列、同高度 -->
                 <div class="flex items-stretch gap-2">
                   <input type="date" id="tx-date" required
-                    class="min-w-0 flex-1 min-h-[46px] px-3.5 py-2.5 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
-                  <button type="button" data-date-shift="0" class="shrink-0 min-h-[46px] px-3.5 rounded-xl text-sm font-semibold border transition-craft">今天</button>
-                  <button type="button" data-date-shift="-1" class="shrink-0 min-h-[46px] px-3.5 rounded-xl text-sm font-semibold border transition-craft">昨天</button>
+                    class="min-w-0 flex-1 min-h-[46px] pl-3 py-2.5 text-base sm:text-sm font-medium text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
+                  <button type="button" data-date-shift="0" class="shrink-0 min-h-[46px] px-3 rounded-xl text-sm font-semibold border transition-craft">今天</button>
+                  <button type="button" data-date-shift="-1" class="shrink-0 min-h-[46px] px-3 rounded-xl text-sm font-semibold border transition-craft">昨天</button>
                 </div>
               </div>
               <div>
