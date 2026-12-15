@@ -278,6 +278,32 @@ async def main():
         check("沒有 JS 錯誤（收入攤提）", not errs, errs)
         await ctx.close()
 
+        # 註冊費人數異動：加入、離開退費、刪除異動都會自動補差額
+        def _addm(k, n):
+            y, m = map(int, k.split("-")); m += n; y += (m - 1) // 12; m = (m - 1) % 12 + 1; return f"{y}-{m:02d}"
+        _S = _addm(M, -2)
+        _rule = {"id": "rule_reg", "title": "註冊費", "type": "income", "amount": 21000, "firstAmount": 21000, "totalAmount": 126000, "perPerson": 18000, "headcount": 7, "totalMonths": 6, "startMonth": _S, "dayOfMonth": 5, "category": "學費", "active": True, "createdAt": 1}
+        def _net(d, mk): return sum((1 if t["type"] == "income" else -1) * t["amount"] for t in d.get("company_transactions", {}).values() if (t.get("amortRuleId") == "rule_reg" or t.get("amortizationId") == "rule_reg") and t["month"] == mk)
+        ctx, p, errs = await new_page(b, {"company_amortizations": {"rule_reg": _rule}}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(2500); await p.click(".nav-btn[data-tab=amortization]")
+        d = await mockdb(p)
+        check("人數攤提補記到本月", [_net(d, m) for m in [_S, _addm(_S, 1), M]] == [21000, 21000, 21000])
+        async def _hc(kind, mk, k, refund=None):
+            await p.click('[data-hc-open="rule_reg"]'); await p.click(f"[data-hc-kind={kind}]"); await p.fill("#hc-month", mk); await p.fill("#hc-count", str(k))
+            if refund is not None: await p.fill("#hc-refund", str(refund))
+            await p.click("#hc-save-btn"); await p.wait_for_timeout(2500)
+        await _hc("join", _addm(_S, 1), 1)
+        d = await mockdb(p)
+        check("中途加入補差額", [_net(d, m) for m in [_S, _addm(_S, 1), M]] == [21000, 24000, 24000])
+        await _hc("leave", M, 1, 20000)
+        d = await mockdb(p)
+        check("離開退太多記支出", _net(d, M) == 24000 + 9000 - 20000 and any(t["type"] == "expense" and t.get("amortRuleId") == "rule_reg" for t in d["company_transactions"].values()))
+        await p.locator('[data-hc-del="rule_reg"]').first.click(); await p.click("#confirm-ok-btn"); await p.wait_for_timeout(2500)
+        d = await mockdb(p)
+        check("刪除異動自動調回", _net(d, _addm(_S, 1)) == 21000)
+        check("沒有 JS 錯誤（人數異動）", not errs, errs)
+        await ctx.close()
+
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)

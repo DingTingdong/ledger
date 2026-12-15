@@ -180,6 +180,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'catchUpFrom', 'updatedBy', 'updatedAt'])
         && request.resource.data.active is bool;
 
+      // 收入攤提的人數異動（只記人數、月份、退費，不記名字）
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['changes', 'changeSeq', 'updatedBy', 'updatedAt'])
+        && request.resource.data.changes is list && request.resource.data.changes.size() <= 200
+        && request.resource.data.changeSeq is int;
+
       allow delete: if isAdmin();
     }
 
