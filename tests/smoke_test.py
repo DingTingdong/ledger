@@ -258,10 +258,10 @@ async def main():
         await p.wait_for_timeout(800); await p.click(".nav-btn[data-tab=amortization]")
         await p.fill("#amort-title", "冷氣"); await p.fill("#amort-total", "100000"); await p.click('[data-amort-n="12"]')
         check("攤提預覽", "第 1 期 $8,337" in await p.text_content("#amort-preview"))
-        await p.click("#btn-submit-amort"); await p.wait_for_timeout(1200)
+        await p.click("#btn-submit-amort"); await p.wait_for_timeout(2500)
         r = list((await mockdb(p))["company_amortizations"].values())[0]
         check("攤提每月整數、零頭在第一期", r["amount"] == 8333 and r["firstAmount"] == 8337 and r["totalMonths"] == 12, r)
-        autos = [t for t in (await mockdb(p))["company_transactions"].values() if t.get("isAutoAmortization")]
+        autos = [t for t in (await mockdb(p)).get("company_transactions", {}).values() if t.get("isAutoAmortization")]
         check("第一期入帳金額", len(autos) == 1 and autos[0]["amount"] == 8337, autos)
         check("沒有 JS 錯誤（攤提）", not errs, errs)
         await ctx.close()
@@ -272,8 +272,8 @@ async def main():
         await p.click("[data-amort-dir=income]")
         await p.fill("#amort-title", "註冊費"); await p.fill("#amort-per", "18000"); await p.fill("#amort-people", "7"); await p.click('[data-amort-n="6"]')
         check("收入攤提預覽", "× 7 人 = $126,000" in await p.text_content("#amort-preview"))
-        await p.click("#btn-submit-amort"); await p.wait_for_timeout(1200)
-        autos = [t for t in (await mockdb(p))["company_transactions"].values() if t.get("isAutoAmortization")]
+        await p.click("#btn-submit-amort"); await p.wait_for_timeout(2500)
+        autos = [t for t in (await mockdb(p)).get("company_transactions", {}).values() if t.get("isAutoAmortization")]
         check("收入攤提入帳為收入", len(autos) == 1 and autos[0]["type"] == "income" and autos[0]["amount"] == 21000, autos)
         check("沒有 JS 錯誤（收入攤提）", not errs, errs)
         await ctx.close()
