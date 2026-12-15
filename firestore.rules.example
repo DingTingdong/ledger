@@ -71,7 +71,7 @@ service cloud.firestore {
     match /company_transactions/{txId} {
       allow read: if isCompany();
 
-      // 手動明細：tx_ 開頭；自動攤提：auto_ 開頭且一定是支出
+      // 手動明細：tx_ 開頭；自動攤提：auto_ 開頭（支出或收入，例如註冊費分月認列）
       allow create: if isCompany()
         && request.resource.data.id == txId
         && validTx(request.resource.data)
@@ -82,7 +82,6 @@ service cloud.firestore {
           (txId.matches('tx_.*') && request.resource.data.isAutoAmortization == false)
           || (txId.matches('auto_.*')
               && request.resource.data.isAutoAmortization == true
-              && request.resource.data.type == 'expense'
               && txId == 'auto_' + request.resource.data.amortizationId + '_' + request.resource.data.month)
         );
 

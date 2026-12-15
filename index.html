@@ -723,6 +723,14 @@
             </div>
 
             <div>
+              <span class="block text-xs font-semibold text-[var(--muted)] mb-1">這是</span>
+              <div class="flex gap-1 p-1 rounded-xl bg-[var(--paper)] border border-[var(--rule)]" role="group" aria-label="收入或支出">
+                <button type="button" data-amort-dir="expense" class="flex-1 min-h-[44px] rounded-lg text-sm font-semibold transition-craft">支出</button>
+                <button type="button" data-amort-dir="income" class="flex-1 min-h-[44px] rounded-lg text-sm font-semibold transition-craft">收入</button>
+              </div>
+            </div>
+
+            <div>
               <span class="block text-xs font-semibold text-[var(--muted)] mb-1">攤提方式</span>
               <div class="flex gap-1 p-1 rounded-xl bg-[var(--paper)] border border-[var(--rule)]" role="group" aria-label="攤提方式">
                 <button type="button" data-amort-mode="split" class="flex-1 min-h-[44px] rounded-lg text-sm font-semibold transition-craft">分期攤提</button>
@@ -732,8 +740,19 @@
 
             <!-- 分期攤提：填總金額和月數，自動算每月 -->
             <div id="amort-split-fields" class="space-y-3">
-              <div class="grid grid-cols-2 gap-3">
+              <!-- 收入：每人金額 × 人數 -->
+              <div id="amort-people-fields" class="hidden grid grid-cols-2 gap-3">
                 <div>
+                  <label for="amort-per" class="block text-xs font-semibold text-[var(--muted)] mb-1">每人金額 ($)</label>
+                  <input type="number" id="amort-per" inputmode="numeric" min="1" step="1" placeholder="18000" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
+                </div>
+                <div>
+                  <label for="amort-people" class="block text-xs font-semibold text-[var(--muted)] mb-1">人數</label>
+                  <input type="number" id="amort-people" inputmode="numeric" min="1" max="9999" step="1" placeholder="20" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div id="amort-total-wrap">
                   <label for="amort-total" class="block text-xs font-semibold text-[var(--muted)] mb-1">總金額 ($)</label>
                   <input type="number" id="amort-total" inputmode="numeric" min="1" step="1" placeholder="120000" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
                 </div>
@@ -761,7 +780,7 @@
                 </select>
               </div>
               <div>
-                <label for="amort-day" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月扣款日（1～28）</label>
+                <label for="amort-day" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月入帳日（1～28）</label>
                 <input type="number" id="amort-day" inputmode="numeric" min="1" max="28" value="5" required class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
               </div>
             </div>
@@ -1387,7 +1406,7 @@
         if (snap.exists()) return false;
         t.set(ref, {
           id: ref.id,
-          type: "expense",
+          type: rule.type === "income" ? "income" : "expense",
           amount: periodAmount(rule, period),
           category: rule.category,
           note: `${rule.title}${periodTag}`,
@@ -1451,7 +1470,7 @@
           const period = diffMonths(r.startMonth, monthKey) + 1;
           return {
             id: `projected_${r.id}`,
-            type: "expense",
+            type: r.type === "income" ? "income" : "expense",
             amount: periodAmount(r, period),
             category: r.category,
             note: `${r.title}${total > 0 ? `（第 ${period}/${total} 期）` : ""}`,
@@ -2951,9 +2970,7 @@
 
     function renderAmortizations() {
       const selectEl = document.getElementById("amort-category");
-      if (selectEl.options.length === 0) {
-        selectEl.innerHTML = AMORT_CATEGORIES.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
-      }
+      if (selectEl.options.length === 0) fillAmortCategories();
 
       document.getElementById("amort-count").textContent = `${state.amortizations.length} 項`;
       const listEl = document.getElementById("amort-list");
@@ -2982,8 +2999,8 @@
         }
 
         const statusBadge = isActive
-          ? `<span class="text-xs font-bold px-2 py-0.5 rounded bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">啟用中</span>`
-          : `<span class="text-xs font-bold px-2 py-0.5 rounded bg-[var(--tint)] text-[var(--muted)] border border-[var(--rule)]">已暫停</span>`;
+          ? `<span class="shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">啟用中</span>`
+          : `<span class="shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded bg-[var(--tint)] text-[var(--muted)] border border-[var(--rule)]">已暫停</span>`;
 
         return `
           <div class="bg-[var(--surface)] rounded-2xl p-4 border border-[var(--rule)] transition-craft ${isActive ? "" : "opacity-75"}">
@@ -2998,8 +3015,8 @@
                 </p>
               </div>
               <div class="text-right tabular-nums shrink-0">
-                <div class="num text-base font-semibold text-[var(--expense)]">−${formatCurrency(rule.amount)}<span class="text-xs font-normal text-[var(--muted)]"> /月</span></div>
-                ${Number(rule.totalAmount) > 0 ? `<span class="block text-xs text-[var(--muted)]">總額 ${formatCurrency(rule.totalAmount)}${Number(rule.firstAmount) !== Number(rule.amount) ? `，第 1 期 ${formatCurrency(rule.firstAmount)}` : ""}</span>` : ""}
+                <div class="num text-base font-semibold text-[var(${rule.type === "income" ? "--income" : "--expense"})]">${rule.type === "income" ? "+" : "−"}${formatCurrency(rule.amount)}<span class="text-xs font-normal text-[var(--muted)]"> /月</span></div>
+                ${Number(rule.totalAmount) > 0 ? `<span class="block text-xs text-[var(--muted)]">${Number(rule.headcount) > 0 ? `${formatCurrency(rule.perPerson)} × ${escapeHTML(rule.headcount)} 人</span><span class="block text-xs text-[var(--muted)]">` : ""}總額 ${formatCurrency(rule.totalAmount)}${Number(rule.firstAmount) !== Number(rule.amount) ? `，第 1 期 ${formatCurrency(rule.firstAmount)}` : ""}</span>` : ""}
                 <span class="text-xs text-[var(--muted)]">起於 ${escapeHTML(rule.startMonth)}</span>
               </div>
             </div>
@@ -3827,7 +3844,7 @@
 
     // 新增固定攤提規則
     // ---------- 攤提金額：填總金額＋月數 → 每月整數，零頭放第一期 ----------
-    let amortMode = "split";
+    let amortMode = "split", amortDir = "expense";
     function amortPlan() {
       if (amortMode === "fixed") {
         const a = Math.round(Number(document.getElementById("amort-amount").value));
@@ -3835,15 +3852,24 @@
         if (a >= 1000000000) return { error: "金額不能超過 10 億" };
         return { amount: a, totalMonths: 0 };
       }
-      const total = Math.round(Number(document.getElementById("amort-total").value));
       const n = Math.round(Number(document.getElementById("amort-months").value));
+      let total, per = 0, people = 0;
+      if (amortDir === "income") {
+        per = Math.round(Number(document.getElementById("amort-per").value));
+        people = Math.round(Number(document.getElementById("amort-people").value));
+        if (!(per > 0)) return { error: "請填每人金額" };
+        if (!(people >= 1 && people <= 9999)) return { error: "請填人數" };
+        total = per * people;
+      } else {
+        total = Math.round(Number(document.getElementById("amort-total").value));
+      }
       if (!(total > 0)) return { error: "請填總金額" };
       if (total >= 1000000000) return { error: "金額不能超過 10 億" };
       if (!(n >= 2 && n <= 360)) return { error: "分幾個月要填 2～360" };
       if (total < n) return { error: "總金額太小，每月會不到 1 元" };
       const amount = Math.floor(total / n);              // 每月整數
       const firstAmount = total - amount * (n - 1);      // 除不盡的零頭放在第一期
-      return { amount, firstAmount, totalAmount: total, totalMonths: n };
+      return { amount, firstAmount, totalAmount: total, totalMonths: n, ...(per ? { perPerson: per, headcount: people } : {}) };
     }
     function renderAmortPreview() {
       const el = document.getElementById("amort-preview"), p = amortPlan();
@@ -3854,10 +3880,10 @@
         el.style.color = "var(--muted)"; return;
       }
       el.style.color = "";
-      if (amortMode === "fixed") { el.textContent = `每月 ${formatCurrency(p.amount)}，沒有結束日`; return; }
-      el.textContent = p.firstAmount === p.amount
+      if (amortMode === "fixed") { el.textContent = `每月${amortDir === "income" ? "收入" : ""} ${formatCurrency(p.amount)}，沒有結束日`; return; }
+      el.textContent = (p.headcount ? `${formatCurrency(p.perPerson)} × ${p.headcount} 人 = ${formatCurrency(p.totalAmount)}。` : "") + (p.firstAmount === p.amount
         ? `每月 ${formatCurrency(p.amount)} × ${p.totalMonths} 期，合計 ${formatCurrency(p.totalAmount)}`
-        : `第 1 期 ${formatCurrency(p.firstAmount)}，之後每月 ${formatCurrency(p.amount)} × ${p.totalMonths - 1} 期，合計 ${formatCurrency(p.totalAmount)}`;
+        : `第 1 期 ${formatCurrency(p.firstAmount)}，之後每月 ${formatCurrency(p.amount)} × ${p.totalMonths - 1} 期，合計 ${formatCurrency(p.totalAmount)}`);
     }
     function setAmortMode(mode) {
       amortMode = mode;
@@ -3872,11 +3898,35 @@
       renderAmortPreview();
     }
     document.querySelectorAll("[data-amort-mode]").forEach(b => b.addEventListener("click", () => setAmortMode(b.dataset.amortMode)));
+    // 收入／支出：換分類選單；收入時用「每人金額 × 人數」
+    function fillAmortCategories() {
+      const list = amortDir === "income" ? CATEGORIES.income : AMORT_CATEGORIES;
+      const sel = document.getElementById("amort-category"), keep = sel.value;
+      sel.innerHTML = list.map(c => `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`).join("");
+      if (list.includes(keep)) sel.value = keep;
+    }
+    function setAmortDir(dir) {
+      amortDir = dir;
+      document.querySelectorAll("[data-amort-dir]").forEach(b => {
+        const on = b.dataset.amortDir === dir;
+        b.setAttribute("aria-pressed", String(on));
+        b.classList.toggle("bg-[var(--ink)]", on); b.classList.toggle("text-[var(--on-ink)]", on);
+        b.classList.toggle("text-[var(--ink)]", !on); b.classList.toggle("hover:bg-[var(--tint-hover)]", !on);
+      });
+      document.getElementById("amort-people-fields").classList.toggle("hidden", dir !== "income");
+      document.getElementById("amort-total-wrap").classList.toggle("hidden", dir === "income");
+      document.getElementById("amort-title").placeholder = dir === "income" ? "例如：115 上學期註冊費" : "例如：教室冷氣汰換";
+      fillAmortCategories();
+      renderAmortPreview();
+    }
+    document.querySelectorAll("[data-amort-dir]").forEach(b => b.addEventListener("click", () => setAmortDir(b.dataset.amortDir)));
+    ["amort-per", "amort-people"].forEach(id => document.getElementById(id).addEventListener("input", renderAmortPreview));
     document.querySelectorAll("[data-amort-n]").forEach(b => b.addEventListener("click", () => {
       document.getElementById("amort-months").value = b.dataset.amortN; renderAmortPreview();
     }));
     ["amort-total", "amort-months", "amort-amount"].forEach(id => document.getElementById(id).addEventListener("input", renderAmortPreview));
     setAmortMode("split");
+    setAmortDir("expense");
     // 某一期要扣多少：第 1 期用 firstAmount（有零頭時），其餘用 amount
     function periodAmount(rule, period) {
       return period === 1 && Number(rule.firstAmount) > 0 ? Number(rule.firstAmount) : Number(rule.amount);
@@ -3888,7 +3938,7 @@
       const title = document.getElementById("amort-title").value.trim();
       const plan = amortPlan();
       if (plan.error) { showToast(plan.error, "error"); return; }
-      const { amount, firstAmount, totalAmount } = plan;
+      const { amount, firstAmount, totalAmount, perPerson, headcount } = plan;
       const category = document.getElementById("amort-category").value;
       const startMonth = document.getElementById("amort-start-month").value || getMonthKey(state.currentYear, state.currentMonth);
       const dayOfMonth = Math.min(28, Math.max(1, parseInt(document.getElementById("amort-day").value, 10) || 1));
@@ -3915,12 +3965,14 @@
             startMonth,
             totalMonths,
             ...(totalAmount ? { totalAmount, firstAmount } : {}),
+            ...(perPerson ? { perPerson, headcount } : {}),
+            type: amortDir,
             active: true,
             createdBy: state.operatorName,
             createdAt: Date.now()
           }));
           document.getElementById("amort-title").value = "";
-          ["amort-amount", "amort-total", "amort-months"].forEach(id => { document.getElementById(id).value = ""; });
+          ["amort-amount", "amort-total", "amort-months", "amort-per", "amort-people"].forEach(id => { document.getElementById(id).value = ""; });
           renderAmortPreview();
           showToast(savedMsg(__r, "已建立固定攤提規則並同步至雲端"), "success");
         } catch (err) {

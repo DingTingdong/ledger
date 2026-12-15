@@ -266,6 +266,18 @@ async def main():
         check("沒有 JS 錯誤（攤提）", not errs, errs)
         await ctx.close()
 
+        # 收入攤提：每人金額 × 人數，每月記收入
+        ctx, p, errs = await new_page(b, {}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(800); await p.click(".nav-btn[data-tab=amortization]")
+        await p.click("[data-amort-dir=income]")
+        await p.fill("#amort-title", "註冊費"); await p.fill("#amort-per", "18000"); await p.fill("#amort-people", "7"); await p.click('[data-amort-n="6"]')
+        check("收入攤提預覽", "× 7 人 = $126,000" in await p.text_content("#amort-preview"))
+        await p.click("#btn-submit-amort"); await p.wait_for_timeout(1200)
+        autos = [t for t in (await mockdb(p))["company_transactions"].values() if t.get("isAutoAmortization")]
+        check("收入攤提入帳為收入", len(autos) == 1 and autos[0]["type"] == "income" and autos[0]["amount"] == 21000, autos)
+        check("沒有 JS 錯誤（收入攤提）", not errs, errs)
+        await ctx.close()
+
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)

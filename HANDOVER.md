@@ -110,6 +110,8 @@ HANDOVER.md               本文件
 ### `company_amortizations/{rule_...}`：固定攤提規則（管理員維護）
 `title, amount, category, dayOfMonth(1-28), startMonth, totalMonths(0=不限), active, catchUpFrom, createdBy, createdAt`
 - 分期攤提另有 `totalAmount`（總金額）、`firstAmount`（第 1 期金額）。建立時只填總金額＋月數：`amount = floor(總金額 ÷ 月數)`，`firstAmount = 總金額 − amount × (月數 − 1)`，所以每期都是整數、零頭在第一期（使用者要求）。入帳金額一律用 `periodAmount(rule, period)`。「每月固定」（房租）沒有 `totalAmount`，`totalMonths = 0`。
+- 攤提規則有 `type`：`expense`（預設，舊規則沒有這欄＝支出）或 `income`（例如註冊費分月認列）。收入分期用「每人金額 × 人數」，另存 `perPerson`、`headcount`，`totalAmount = perPerson × headcount`。自動入帳的明細 `type` 跟著規則。收入攤提的分類用收入分類。
+- 規則：自動攤提明細原本只准支出，2026-12-15 改成收入也可以（交給使用者發布；是否已發布未確認）。沒發布時建收入攤提，入帳會失敗並在下次開啟時重試。
 
 ### `settings/config`：名單與分類（管理員在「匯出與設定」頁維護）
 `staffNames[], expenseCategories[], incomeCategories[], amortCategories[], categoryHints{分類:說明}, adminDefaultOwner, budgets{支出分類:每月預算}`
