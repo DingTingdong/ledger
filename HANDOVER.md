@@ -115,6 +115,7 @@ HANDOVER.md               本文件
 - **註冊費人數異動**（2026-12-16）：收入分期規則（有 `perPerson`）可在清單按「人數異動」記「幾月加入／離開幾人、退多少」，存在規則的 `changes[]`（`{id, month, delta, refund}`）和 `changeSeq`。**不記學生名字**（使用者明確說太複雜又有隱私問題）。
   - 算法（`hcExpectedNet`）：每人每月 `b = floor(每人金額/月數)`，零頭在第 1 期；中途加入按剩下月數收 `round(每人金額×剩下月數/月數)`，差額放加入那個月；離開那個月還算在內、下個月起不算；每人沒記的是 `b×(月數−當期)`，減掉退費後在離開那個月補記，退太多的差額記成支出。
   - 入帳（`reconcileHeadcountMonth`）：每個到期月份算「應記淨額 − 已記淨額」，有差就補一筆（第一筆用一般 ID `auto_<規則>_<月>`，之後的調整用 `auto_<規則>_v<changeSeq>_<月>`，並帶 `amortRuleId`）。所以事後補登、刪除異動都會自動調整；被管理員作廢過的月份不自動動。鎖定月份不能加或刪影響到它的異動。
+  - 自動入帳要等 `settings/locks` 從伺服器讀到（`state.locksFromServer`）才跑，避免趁鎖定還沒載入就寫進已鎖定的月份；解除鎖定後會立刻補記。
   - 規則：`company_amortizations` 多一段 update，只准改 `changes, changeSeq, updatedBy, updatedAt`（同日交給使用者，是否已發布未確認）。
 
 ### `settings/config`：名單與分類（管理員在「匯出與設定」頁維護）

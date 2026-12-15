@@ -304,6 +304,13 @@ async def main():
         check("沒有 JS 錯誤（人數異動）", not errs, errs)
         await ctx.close()
 
+        # 結帳鎖定讀到之前不自動入帳；鎖定的月份不入帳
+        ctx, p, errs = await new_page(b, {"company_amortizations": {"rule_reg": {**_rule, "startMonth": M}}, "settings": {"locks": {"months": [M], "log": []}}}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(2500)
+        check("鎖定月份不自動入帳", not (await mockdb(p)).get("company_transactions"))
+        check("沒有 JS 錯誤（鎖定）", not errs, errs)
+        await ctx.close()
+
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)
