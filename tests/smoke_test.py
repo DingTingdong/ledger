@@ -253,6 +253,19 @@ async def main():
         check("沒有 JS 錯誤（設定防誤觸）", not errs, errs)
         await ctx.close()
 
+        # 固定攤提：填總金額＋月數自動算，零頭放第一期
+        ctx, p, errs = await new_page(b, {}, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_timeout(800); await p.click(".nav-btn[data-tab=amortization]")
+        await p.fill("#amort-title", "冷氣"); await p.fill("#amort-total", "100000"); await p.click('[data-amort-n="12"]')
+        check("攤提預覽", "第 1 期 $8,337" in await p.text_content("#amort-preview"))
+        await p.click("#btn-submit-amort"); await p.wait_for_timeout(1200)
+        r = list((await mockdb(p))["company_amortizations"].values())[0]
+        check("攤提每月整數、零頭在第一期", r["amount"] == 8333 and r["firstAmount"] == 8337 and r["totalMonths"] == 12, r)
+        autos = [t for t in (await mockdb(p))["company_transactions"].values() if t.get("isAutoAmortization")]
+        check("第一期入帳金額", len(autos) == 1 and autos[0]["amount"] == 8337, autos)
+        check("沒有 JS 錯誤（攤提）", not errs, errs)
+        await ctx.close()
+
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)
