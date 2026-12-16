@@ -169,7 +169,7 @@ async def main():
         check("常用項目出現", await p.locator("[data-quick]").count() >= 1)
         await p.click("[data-quick]"); await p.wait_for_timeout(100)
         check("常用項目帶入（不帶金額）", await p.input_value("#tx-amount") == "" and await p.input_value("#tx-note") == "雞蛋"
-              and await p.evaluate("document.activeElement.id") == "tx-amount")
+              and await p.evaluate("document.activeElement.id") != "tx-amount")   # 使用者要求：不要自己跳鍵盤
 
         # 月報
         await p.click(".nav-btn[data-tab=export]"); await p.evaluate("window.print = () => { window.__printed = true }")
@@ -195,7 +195,8 @@ async def main():
         # 金額欄算式、複製一筆、跨月份搜尋、年度圖
         ctx, p, errs = await new_page(b)
         await staff_login(p)
-        await p.click(".nav-btn[data-tab=add]")
+        await p.click(".nav-btn[data-tab=add]"); await p.wait_for_timeout(200)
+        check("打開記一筆不會自己跳鍵盤", await p.evaluate("document.activeElement.id") != "tx-amount")
         await p.fill("#tx-amount", "120+80"); await p.click('[data-calc-key="*"]'); await p.keyboard.type("2")
         check("金額欄算式預覽", await p.text_content("#tx-amount-result") == "= $280")
         await p.fill("#tx-note", "三張收據"); await p.check("#tx-unclaimed"); await p.click("#btn-submit-tx"); await p.wait_for_timeout(400)
@@ -314,6 +315,8 @@ async def main():
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)
+        check("支出卡預設收起來", not await p.is_visible("#breakdown-list"))
+        await p.click("#breakdown-card summary")
         txt = await p.inner_text("#breakdown-list")
         check("支出分類排行", txt.index("房租") < txt.index("食材") and "70%" in txt, txt)
         await ctx.close()
