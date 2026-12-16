@@ -6,6 +6,7 @@
 
 ### 目前狀態
 - 功能都做完並上線，最後一版是 main 分支最新提交；`tests/smoke_test.py` **67/67 通過**（全部跑完約 4～5 分鐘）。
+- 2026-12-16 下午加了 `tools/ui_audit.py`（和強勢股雷達同一套檢查），第一次跑抓到並修好：年度長條圖數字太小（約 7～9px）、分類列和明細備註可點範圍太小、11px 說明字、36px 按鈕、還沒請款名單排得參差、幾處句尾孤字。
 - 沒有做到一半的修改，也沒有已知 BUG。2026-12-16 做過全站檢查：一般成員／管理員、寬度 320／360／412、淺色／深色，四個分頁和視窗都沒有跑版或 JS 錯誤。
 - 最近新增的（細節見後面「重要機制」19～23 與「資料結構」）：
   - 固定攤提改成填**總金額＋月數**自動算（每期整數、零頭放第一期）；可選**支出／收入**、**分期／每月固定**。
@@ -90,9 +91,10 @@ HANDOVER.md               本文件
 
 1. 改 `index.html`。
 2. 如果新增或改了 Tailwind class（例如 `text-xs`、`bg-[var(--paper)]`）：`python3 tools/build_css.py`（需要 Node.js，會用 npx 下載 tailwindcss v3）。
-3. 跑測試：`python3 tests/smoke_test.py`（第一次要 `pip install playwright && python -m playwright install chromium`）。全部 PASS 才推。加 `--shots` 會在 `tests/screenshots/` 存各頁截圖。
-4. `git push` 到 main。GitHub Pages 約 1～2 分鐘發布；手機有約 10 分鐘的快取，急著看可在網址後加 `?v=任意數字`。
-5. 如果改到資料欄位或權限，**資料庫規則也要一起改**，並請管理員到 Firebase 控制台「Firestore Database → 規則」貼上、發布（見第六節）。
+3. 跑 UI 驗收：`python3 tools/ui_audit.py`（淺色／深色 × 320／390，登入頁、成員與管理員四個分頁、年度總覽、修改／換人／確認視窗；檢查對比、字級、輸入框 16px、可點範圍、超出畫面、JS 錯誤、負號、句尾孤字、小標籤排不成一排、文字重疊）。要顯示「沒有問題」，截圖在 /tmp/ledger_audit/ 要親自看。
+4. 跑測試：`python3 tests/smoke_test.py`（第一次要 `pip install playwright && python -m playwright install chromium`）。全部 PASS 才推。加 `--shots` 會在 `tests/screenshots/` 存各頁截圖。
+5. `git push` 到 main。GitHub Pages 約 1～2 分鐘發布；手機有約 10 分鐘的快取，急著看可在網址後加 `?v=任意數字`。
+6. 如果改到資料欄位或權限，**資料庫規則也要一起改**，並請管理員到 Firebase 控制台「Firestore Database → 規則」貼上、發布（見第六節）。
 
 ## 四、登入與權限
 
