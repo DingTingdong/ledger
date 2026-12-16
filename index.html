@@ -211,7 +211,7 @@
           <input type="number" id="hc-count" inputmode="numeric" min="1" step="1" value="1" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
         </div>
         <div id="hc-refund-wrap" class="hidden">
-          <label for="hc-refund" class="block text-xs font-semibold text-[var(--muted)] mb-1">這次退多少錢 ($)</label>
+          <label for="hc-refund" class="block text-xs font-semibold text-[var(--muted)] mb-1">這次退多少錢</label>
           <input type="number" id="hc-refund" inputmode="numeric" min="0" step="1" placeholder="0" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
         </div>
       </div>
@@ -429,7 +429,7 @@
         <!-- 本月財務摘要：會計報表式（收入、支出、結餘雙底線） -->
         <div id="summary-card" class="bg-[var(--surface)] rounded-2xl px-5 pt-4 pb-5 border border-[var(--rule)]">
           <div class="flex items-center justify-between mb-3">
-            <span class="text-sm font-bold text-[var(--ink)]">本月收支 <span id="month-badge" class="ml-1 text-xs font-medium text-[var(--muted)]">當月統計</span></span>
+            <span class="text-sm font-bold text-[var(--ink)]">本月收支 <span id="month-badge" class="ml-1 text-xs font-medium text-[var(--muted)]"></span></span>
             <button id="btn-open-year" type="button" class="hit -mr-1 px-1 text-xs font-semibold text-[var(--stamp)] hover:underline underline-offset-4">看全年 ›</button>
           </div>
 
@@ -462,7 +462,7 @@
           <div class="mt-5 pt-4 border-t border-[var(--rule)]">
             <div class="flex items-center justify-between text-xs font-medium text-[var(--muted)] mb-2">
               <span>支出組成</span>
-              <span id="expense-ratio-text" class="tabular-nums font-semibold text-[var(--ink)]">0% / 0%</span>
+              <span id="expense-ratio-text" class="hidden"></span>
             </div>
             <div class="w-full h-2 bg-[var(--paper)] rounded-full overflow-hidden flex">
               <div id="bar-amortize" style="width: 0%" class="bg-[#2E4C8C] h-full transition-craft"></div>
@@ -484,7 +484,7 @@
               <span class="text-xs font-semibold text-[var(--ink)]">還沒請款 <span id="unclaimed-count" class="tabular-nums">0</span> 筆</span>
               <span class="flex items-center gap-2">
                 <span id="unclaimed-amt" class="num text-sm font-semibold text-[var(--expense)]">$0</span>
-                <span class="text-xs font-semibold text-[var(--muted)]">全部</span>
+                <svg class="w-4 h-4 text-[var(--muted)]" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
               </span>
             </button>
             <!-- 依經手人：點某人只看他還沒請款的帳 -->
@@ -580,7 +580,7 @@
             <div class="flex items-baseline justify-between gap-3"><span class="text-sm text-[var(--muted)]">支出</span><span id="year-expense" class="num text-lg font-semibold text-[var(--expense)]">$0</span></div>
           </div>
           <div class="flex items-baseline justify-between gap-3 mt-3 pt-3 border-t border-[var(--ink)]">
-            <span class="text-sm font-bold text-[var(--ink)]">盈餘</span>
+            <span class="text-sm font-bold text-[var(--ink)]">結餘</span>
             <span id="year-balance" class="num ledger-total text-3xl font-bold text-[var(--ink)]">$0</span>
           </div>
         </div>
@@ -590,17 +590,16 @@
           <div class="flex items-center justify-between gap-3 mb-2">
             <h3 class="text-sm font-bold text-[var(--ink)]">每月收支</h3>
             <div class="flex items-center gap-3 text-xs text-[var(--muted)]">
-              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--income)"></span>收入（上）</span>
-              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--expense)"></span>支出（下）</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--income)"></span>收入</span>
+              <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--expense)"></span>支出</span>
             </div>
           </div>
           <div id="year-chart" class="relative"></div>
-          <p class="text-xs text-[var(--muted)] mt-1">點長條看當月數字。</p>
         </div>
 
         <div class="bg-[var(--surface)] rounded-2xl border border-[var(--rule)] overflow-hidden">
           <div class="grid grid-cols-[3rem_1fr_1fr_1fr] gap-2 px-4 py-2.5 text-xs font-semibold text-[var(--muted)] border-b border-[var(--rule)]">
-            <span>月份</span><span class="text-right">收入</span><span class="text-right">支出</span><span class="text-right">盈餘</span>
+            <span>月份</span><span class="text-right">收入</span><span class="text-right">支出</span><span class="text-right">結餘</span>
           </div>
           <div id="year-months" class="ledger-page"></div>
         </div>
@@ -660,7 +659,7 @@
           <form id="tx-form" class="space-y-4">
             <!-- 大字體金額輸入 -->
             <div>
-              <label for="tx-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">金額 (TWD)</label>
+              <label for="tx-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">金額</label>
               <div class="relative">
                 <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-xl font-bold text-[var(--muted)]">$</span>
                 <input type="text" id="tx-amount" inputmode="decimal" autocomplete="off" required placeholder="0" data-calc
@@ -742,7 +741,7 @@
           <form id="amort-form" class="space-y-3.5">
             <div>
               <label for="amort-title" class="block text-xs font-semibold text-[var(--muted)] mb-1">攤提項目名稱</label>
-              <input type="text" id="amort-title" required placeholder="例如：教室冷氣汰換"
+              <input type="text" id="amort-title" required
                 class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft" />
             </div>
 
@@ -767,7 +766,7 @@
               <!-- 收入：每人金額 × 人數 -->
               <div id="amort-people-fields" class="hidden grid grid-cols-2 gap-3">
                 <div>
-                  <label for="amort-per" class="block text-xs font-semibold text-[var(--muted)] mb-1">每人金額 ($)</label>
+                  <label for="amort-per" class="block text-xs font-semibold text-[var(--muted)] mb-1">每人金額</label>
                   <input type="number" id="amort-per" inputmode="numeric" min="1" step="1" placeholder="18000" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
                 </div>
                 <div>
@@ -777,7 +776,7 @@
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div id="amort-total-wrap">
-                  <label for="amort-total" class="block text-xs font-semibold text-[var(--muted)] mb-1">總金額 ($)</label>
+                  <label for="amort-total" class="block text-xs font-semibold text-[var(--muted)] mb-1">總金額</label>
                   <input type="number" id="amort-total" inputmode="numeric" min="1" step="1" placeholder="120000" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
                 </div>
                 <div>
@@ -792,7 +791,7 @@
 
             <!-- 每月固定：房租這類沒有結束日的 -->
             <div id="amort-fixed-fields" class="hidden">
-              <label for="amort-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月金額 ($)</label>
+              <label for="amort-amount" class="block text-xs font-semibold text-[var(--muted)] mb-1">每月金額</label>
               <input type="number" id="amort-amount" inputmode="numeric" min="1" step="1" placeholder="15000" class="w-full px-3.5 py-2.5 text-base sm:text-sm text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] focus:bg-[var(--surface)] transition-craft font-bold" />
             </div>
 
@@ -845,7 +844,7 @@
         <div class="bg-[var(--surface)] rounded-2xl p-5 border border-[var(--rule)] space-y-3">
           <div>
             <h2 class="text-base font-bold text-[var(--ink)]">報表與匯出</h2>
-            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">月報和 CSV 會跟著下面選的月份。CSV 用 Excel 打開不會亂碼。</p>
+            <p class="text-xs text-[var(--muted)] mt-1 leading-relaxed">月報和 CSV 會跟著下面選的月份。</p>
           </div>
           <div class="flex items-center justify-between rounded-xl bg-[var(--paper)] border border-[var(--rule)] p-1">
             <button id="export-prev-month" type="button" aria-label="上個月" class="w-11 h-11 flex items-center justify-center rounded-lg hover:bg-[var(--tint-hover)] text-[var(--ink)] transition-craft">
@@ -873,7 +872,7 @@
 
           <button id="btn-export-all-csv" type="button" class="w-full min-h-[44px] py-3 px-4 bg-[var(--paper)] hover:bg-[var(--tint-hover)] active:scale-[0.98] text-[var(--ink)] border border-[var(--rule)] font-semibold text-xs rounded-xl transition-craft flex items-center justify-center gap-2">
             <svg class="w-4 h-4 text-[var(--muted)]" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-            <span>匯出全部歷史帳目 (CSV)</span>
+            <span>匯出全部歷史帳目 CSV</span>
           </button>
         </div>
 
@@ -2023,9 +2022,9 @@
       const monthKey = getMonthKey(state.currentYear, state.currentMonth);
       const nowKey = realNowMonthKey();
       document.getElementById("current-month-label").textContent =
-        `${state.currentYear}年 ${String(state.currentMonth).padStart(2, "0")}月`;
+        `${state.currentYear} 年 ${state.currentMonth} 月`;
       document.getElementById("month-badge").textContent =
-        monthKey === nowKey ? "當月統計" : (monthKey < nowKey ? "歷史月份" : "未來月份（含預估）");
+        monthKey > nowKey ? "含預估" : "";
 
       const sortFn = (a, b) => {
         if ((b.date || "") !== (a.date || "")) return (b.date || "").localeCompare(a.date || "");
@@ -2146,7 +2145,7 @@
       const dayLabel = (dateStr) => {
         const [y, m, d] = (dateStr || "").split("-").map(Number);
         if (!y) return "未填日期";
-        if (searchingAll && y !== new Date().getFullYear()) return `${y}年${m}月${d}日　${WEEKDAYS[new Date(y, m - 1, d).getDay()]}`;
+        if (searchingAll && y !== new Date().getFullYear()) return `${y} 年 ${m} 月 ${d} 日　${WEEKDAYS[new Date(y, m - 1, d).getDay()]}`;
         const wd = WEEKDAYS[new Date(y, m - 1, d).getDay()];
         const today = getTodayString() === dateStr ? "　今天" : "";
         return `${m}月${d}日　${wd}${today}`;
@@ -2590,7 +2589,7 @@
       tip.innerHTML = `<div class="font-bold text-[var(--ink)]">${yearView.year} 年 ${i + 1} 月</div>
         <div class="text-[var(--muted)]">收入 <span class="num font-semibold text-[var(--ink)]">${formatCurrency(m.inc)}</span></div>
         <div class="text-[var(--muted)]">支出 <span class="num font-semibold text-[var(--ink)]">−${formatCurrency(m.exp)}</span></div>
-        <div class="text-[var(--muted)]">盈餘 <span class="num font-semibold text-[var(--ink)]">${net < 0 ? "−" : "+"}${formatCurrency(Math.abs(net))}</span></div>`;
+        <div class="text-[var(--muted)]">結餘 <span class="num font-semibold text-[var(--ink)]">${net < 0 ? "−" : "+"}${formatCurrency(Math.abs(net))}</span></div>`;
       tip.classList.remove("hidden");
       const br = box.getBoundingClientRect(), tr = target.getBoundingClientRect();
       const left = Math.min(Math.max(tr.left - br.left + tr.width / 2 - tip.offsetWidth / 2, 0), br.width - tip.offsetWidth);
@@ -3272,7 +3271,7 @@
     function updateSettingsStats() {
       document.getElementById("settings-total-tx").textContent = `${state.transactions.length} 筆`;
       const lab = document.getElementById("settings-total-tx-label");
-      if (lab) lab.textContent = `${state.currentYear}年${state.currentMonth}月收支筆數`;
+      if (lab) lab.textContent = `${state.currentYear} 年 ${state.currentMonth} 月收支筆數`;
       document.getElementById("settings-total-amort").textContent = `${state.amortizations.length} 項`;
     }
 
@@ -3329,10 +3328,10 @@
         csvCell(tx.id)
       ]);
 
-      // 最後附上合計與盈餘
+      // 最後附上合計與結餘
       const inc = targetList.filter(t => t.type === "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
       const exp = targetList.filter(t => t.type !== "income").reduce((a, t) => a + Math.abs(Number(t.amount) || 0), 0);
-      const totals = [[], [csvCell("合計收入"), "", "", "", String(inc)], [csvCell("合計支出"), "", "", "", String(-exp)], [csvCell("盈餘"), "", "", "", String(inc - exp)]];
+      const totals = [[], [csvCell("合計收入"), "", "", "", String(inc)], [csvCell("合計支出"), "", "", "", String(-exp)], [csvCell("結餘"), "", "", "", String(inc - exp)]];
       const csvContent = "﻿" + [headers.map(csvCell).join(","), ...rows.map(r => r.join(",")), ...totals.map(r => r.join(","))].join("\r\n");
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
@@ -3588,10 +3587,10 @@
     // 匯出頁的按鈕文字跟著目前選的月份
     function updateExportLabels() {
       document.getElementById("export-month-btn-text").textContent =
-        `匯出 ${state.currentYear}年${String(state.currentMonth).padStart(2, "0")}月 會計對帳 CSV`;
+        `匯出 ${state.currentYear} 年 ${state.currentMonth} 月會計對帳 CSV`;
       document.getElementById("export-year-btn-text").textContent = `匯出 ${state.currentYear} 年全年 CSV`;
-      document.getElementById("print-report-text").textContent = `列印 ${state.currentYear}年${state.currentMonth}月 月報／存成 PDF`;
-      document.getElementById("export-month-label").textContent = `${state.currentYear}年 ${state.currentMonth}月`;
+      document.getElementById("print-report-text").textContent = `列印 ${state.currentYear} 年 ${state.currentMonth} 月月報／存成 PDF`;
+      document.getElementById("export-month-label").textContent = `${state.currentYear} 年 ${state.currentMonth} 月`;
     }
     function shiftMonth(delta) {
       const mk = addMonths(getMonthKey(state.currentYear, state.currentMonth), delta);
@@ -4060,7 +4059,6 @@
       });
       document.getElementById("amort-people-fields").classList.toggle("hidden", dir !== "income");
       document.getElementById("amort-total-wrap").classList.toggle("hidden", dir === "income");
-      document.getElementById("amort-title").placeholder = dir === "income" ? "例如：115 上學期註冊費" : "例如：教室冷氣汰換";
       fillAmortCategories();
       renderAmortPreview();
     }
@@ -4160,7 +4158,7 @@
       }
       return { rule, change: { id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, month: mk, delta: hcKind === "join" ? k : -k, ...(hcKind === "leave" ? { refund } : {}) } };
     }
-    function ymText(mk) { const [y, m] = String(mk).split("-").map(Number); return `${y}年${m}月`; }
+    function ymText(mk) { const [y, m] = String(mk).split("-").map(Number); return `${y} 年 ${m} 月`; }
     function renderHcPreview() {
       const el = document.getElementById("hc-preview"), d = hcDraft();
       if (d.error) { el.textContent = d.error; el.style.color = "var(--muted)"; return; }
