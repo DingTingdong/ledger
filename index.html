@@ -3390,11 +3390,19 @@
         a.download = `${COMPANY_NAME}_完整備份_${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}.json`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
-        LAST_BACKUP_AT = now;
-        renderBackupStatus();
-        showToast(`已下載備份：${txSnap.size} 筆帳、${amSnap.size} 條固定攤提`, "success");
-        // 記下備份時間（失敗也沒關係，只影響提醒）
-        if (cfgSnap.exists()) setDoc(doc(db, ...CONFIG_REF_PATH), { lastBackupAt: now }, { merge: true }).catch(e => console.warn("記錄備份時間失敗", e && e.code));
+        // 瀏覽器不會回報下載是否真的存檔，等管理員確認後再更新提醒。
+        showConfirm("備份檔存好了嗎？", `請先到下載項目確認檔案已存好。\n共 ${txSnap.size} 筆帳、${amSnap.size} 條固定攤提。\n沒找到檔案請按取消。`, async () => {
+          if (!state.isAdmin) return;
+          try {
+            if (!cfgSnap.exists()) throw new Error("missing config");
+            await withOfflineTimeout(setDoc(doc(db, ...CONFIG_REF_PATH), { lastBackupAt: now }, { merge: true }));
+            LAST_BACKUP_AT = now;
+            renderBackupStatus();
+            showToast("已記錄備份時間", "success");
+          } catch {
+            showToast("未確認備份時間是否寫入，請稍後查看", "error");
+          }
+        }, { okText: "已存好", okTone: "ok" });
       } catch (err) {
         console.error(err);
         showToast(`備份失敗${permissionHint(err)}`, "error");
@@ -3416,13 +3424,34 @@
       return { ok, fail };
     }
 
+    function validBackup(backup) {
+      const data = backup?.data, settings = data?.settings;
+      const validRows = (rows, count, pattern, valid) =>
+        Array.isArray(rows) && rows.length === count &&
+        rows.every(d => typeof d?.id === "string" && pattern.test(d.id) &&
+          Number.isFinite(d.amount) && d.amount > 0 && valid(d)) &&
+        new Set(rows.map(d => d.id)).size === count;
+      const validList = a => Array.isArray(a) && a.every(v => typeof v === "string");
+      return backup?.app === "company-ledger" && backup.version === 1 &&
+        backup.project === "company-ledger-801d1" && Number.isSafeInteger(backup.exportedAt) &&
+        settings && (settings.config === null ||
+          ["staffNames", "expenseCategories", "incomeCategories", "amortCategories"].every(k => validList(settings.config?.[k]))) &&
+        (settings.locks === null || validList(settings.locks?.months)) &&
+        validRows(data[TX_COL], backup.counts?.transactions, /^(tx|auto)_[\w-]+$/, d =>
+          ["income", "expense"].includes(d.type) && /^\d{4}-\d\d-\d\d$/.test(d.date) &&
+          d.date.slice(0, 7) === d.month && typeof d.category === "string" &&
+          typeof d.note === "string" && typeof d.createdBy === "string" && Number.isSafeInteger(d.createdAt)) &&
+        validRows(data[AMORT_COL], backup.counts?.amortizations, /^rule_[\w-]+$/, d =>
+          /^\d{4}-\d\d$/.test(d.startMonth) && typeof d.title === "string");
+    }
+
     async function restoreFromFile(file) {
       if (!state.isAdmin || !file) return;
       let backup;
       try { backup = JSON.parse(await file.text()); } catch { showToast("這不是備份檔（讀不懂內容）", "error"); return; }
       const data = backup && backup.data;
-      if (!backup || backup.app !== "company-ledger" || !data || !Array.isArray(data[TX_COL])) {
-        showToast("這不是帳本的備份檔", "error"); return;
+      if (!validBackup(backup)) {
+        showToast("備份檔不完整或格式不符，未還原任何資料", "error"); return;
       }
       showToast("正在比對資料庫…", "info");
       let haveTx, haveAm, haveCfg, haveLocks;
@@ -3434,9 +3463,8 @@
         haveTx = new Set(txSnap.docs.map(d => d.id)); haveAm = new Set(amSnap.docs.map(d => d.id));
         haveCfg = cfgSnap.exists(); haveLocks = lockSnap.exists();
       } catch (err) { showToast(`讀取資料庫失敗${permissionHint(err)}`, "error"); return; }
-      const validId = (d, re) => d && typeof d.id === "string" && re.test(d.id);
-      const missTx = data[TX_COL].filter(d => validId(d, /^(tx|auto)_[\w-]+$/) && !haveTx.has(d.id));
-      const missAm = (data[AMORT_COL] || []).filter(d => validId(d, /^rule_[\w-]+$/) && !haveAm.has(d.id));
+      const missTx = data[TX_COL].filter(d => !haveTx.has(d.id));
+      const missAm = data[AMORT_COL].filter(d => !haveAm.has(d.id));
       const cfg = data.settings && data.settings.config, locks = data.settings && data.settings.locks;
       const needCfg = !haveCfg && cfg, needLocks = !haveLocks && locks;
       const when = backup.exportedAt ? new Date(backup.exportedAt).toLocaleString("zh-TW") : "不明";
@@ -3597,8 +3625,7 @@
       const [y, m] = mk.split("-").map(Number);
       state.currentYear = y;
       state.currentMonth = m;
-      subscribeMonth();
-      renderOverview();
+      subscribeMonth(); // 已立即更新總覽
       renderAmortizations();
       updateExportLabels();
     }
@@ -4008,7 +4035,9 @@
       if (total >= 1000000000) return { error: "金額不能超過 10 億" };
       if (!(n >= 2 && n <= 360)) return { error: "分幾個月要填 2～360" };
       if (total < n) return { error: "總金額太小，每月會不到 1 元" };
-      const amount = Math.floor(total / n);              // 每月整數
+      // 收入和實際入帳一樣，先算每人的整數月額，再乘人數。
+      const amount = per ? hcBase({ perPerson: per, totalMonths: n }).b * people : Math.floor(total / n);
+      if (!amount) return { error: "每人金額太小，每月會不到 1 元" };
       const firstAmount = total - amount * (n - 1);      // 除不盡的零頭放在第一期
       return { amount, firstAmount, totalAmount: total, totalMonths: n, ...(per ? { perPerson: per, headcount: people } : {}) };
     }

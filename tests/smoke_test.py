@@ -229,6 +229,22 @@ async def main():
         bpath = "/tmp/_smoke_backup.json"; await (await dl.value).save_as(bpath)
         bk = json.load(open(bpath, encoding="utf-8"))
         check("下載完整備份", len(bk["data"]["company_transactions"]) == 3 and bk["app"] == "company-ledger")
+        await p.click("#confirm-cancel-btn")
+        check("取消下載不記錄備份", not (await mockdb(p))["settings"]["config"].get("lastBackupAt"))
+        async with p.expect_download(): await p.click("#btn-backup-banner")
+        await p.click("#confirm-ok-btn")
+        check("確認存好才記錄備份", (await mockdb(p))["settings"]["config"].get("lastBackupAt"))
+        for defect in ("缺少編號", "筆數不符", "重複編號", "缺少攤提清單"):
+            broken = json.loads(json.dumps(bk))
+            rows = broken["data"]["company_transactions"]
+            if defect == "缺少編號": del rows[0]["id"]
+            if defect == "筆數不符": rows.pop()
+            if defect == "重複編號": rows[0]["id"] = rows[1]["id"]
+            if defect == "缺少攤提清單": del broken["data"]["company_amortizations"]
+            await p.evaluate("document.querySelector('#toast-container').replaceChildren()")
+            await p.set_input_files("#restore-file", dict(name="bad.json", mimeType="application/json", buffer=json.dumps(broken).encode()))
+            await p.wait_for_timeout(150)
+            check("拒絕還原：" + defect, "不完整" in await last_toast(p))
         await p.evaluate("()=>{const d=JSON.parse(localStorage.getItem('__mockdb'));delete d.company_transactions.tx_b0;d.company_transactions.tx_b1.note='改過';localStorage.setItem('__mockdb',JSON.stringify(d));}")
         await p.set_input_files("#restore-file", bpath); await p.wait_for_timeout(400)
         await p.click("#confirm-ok-btn"); await p.wait_for_timeout(600)
@@ -273,9 +289,12 @@ async def main():
         await p.click("[data-amort-dir=income]")
         await p.fill("#amort-title", "註冊費"); await p.fill("#amort-per", "18000"); await p.fill("#amort-people", "7"); await p.click('[data-amort-n="6"]')
         check("收入攤提預覽", "× 7 人 = $126,000" in await p.text_content("#amort-preview"))
+        await p.fill("#amort-per", "10000")
+        preview = await p.text_content("#amort-preview")
+        check("收入按每人分攤零頭", "$11,690" in preview and "$11,662" in preview)
         await p.click("#btn-submit-amort"); await p.wait_for_timeout(2500)
         autos = [t for t in (await mockdb(p)).get("company_transactions", {}).values() if t.get("isAutoAmortization")]
-        check("收入攤提入帳為收入", len(autos) == 1 and autos[0]["type"] == "income" and autos[0]["amount"] == 21000, autos)
+        check("收入攤提入帳為收入", len(autos) == 1 and autos[0]["type"] == "income" and autos[0]["amount"] == 11690, autos)
         check("沒有 JS 錯誤（收入攤提）", not errs, errs)
         await ctx.close()
 
