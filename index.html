@@ -3136,6 +3136,7 @@
 
       document.getElementById("amort-count").textContent = `${state.amortizations.length} 項`;
       const listEl = document.getElementById("amort-list");
+      const openHistory = new Set([...listEl.querySelectorAll("[data-amort-history][open]")].map(el => el.dataset.amortHistory));
 
       if (state.amortizations.length === 0) {
         listEl.innerHTML = `
@@ -3223,6 +3224,19 @@
                 </button>
               </div>
             </div>
+            ${state.isAdmin && rule.revisionHistory?.length ? `
+              <details data-amort-history="${escapeHTML(rule.id)}" ${openHistory.has(rule.id) ? "open" : ""} class="mt-3 pt-3 border-t border-[var(--rule)]">
+                <summary class="min-h-[44px] py-3 cursor-pointer text-sm font-semibold text-[var(--ink)]">修改紀錄（${rule.revisionHistory.length}）</summary>
+                <ol class="space-y-2">
+                  ${[...rule.revisionHistory].reverse().map(entry => `
+                    <li class="rounded-xl bg-[var(--paper)] border border-[var(--rule)] px-3 py-2 text-sm leading-relaxed">
+                      <p class="text-xs text-[var(--muted)]">${new Date(entry.at).toLocaleString("zh-TW", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}</p>
+                      <p class="font-semibold text-[var(--ink)]">${totalMonths ? "總金額" : "每月金額"} ${formatCurrency(entry.beforeAmount)} → ${formatCurrency(entry.afterAmount)}</p>
+                      ${totalMonths ? `<p class="text-[var(--muted)]">剩餘期數 ${Number(entry.beforePeriods)} → ${Number(entry.afterPeriods)} 期</p>` : ""}
+                      <p class="text-[var(--muted)]">${ymText(entry.from)}起${entry.afterPeriods === 0 ? "停止後續入帳" : "生效"}</p>
+                    </li>`).join("")}
+                </ol>
+              </details>` : ""}
           </div>
         `;
       }).join("");
@@ -4424,13 +4438,14 @@
         while (locked.has(first)) first = addMonths(first, 1);
         const remaining = dueMonthsForRule({ ...rule, active: true }, ruleLastMonth(rule) || first)
           .filter(mk => mk >= first && !locked.has(mk)).length;
-        Object.assign(edit, { rule, ruleRef, lockRef, entries, locked, first, fixed, now });
+        const beforeAmount = fixed ? scheduledAmortization(rule, first).amount
+          : rule.revision?.totalAmount ?? rule.totalAmount ?? (periodAmount(rule, 1) + rule.amount * (rule.totalMonths - 1));
+        Object.assign(edit, { rule, ruleRef, lockRef, entries, locked, first, fixed, now, beforeAmount, remaining });
         document.getElementById("amort-edit-name").textContent = rule.title;
         document.getElementById("amort-edit-label").textContent = fixed ? "每月金額" : "新總金額";
         document.getElementById("amort-edit-months-wrap").classList.toggle("hidden", fixed);
         amortEditAmount.disabled = false;
-        amortEditAmount.value = fixed ? scheduledAmortization(rule, first).amount
-          : rule.revision?.totalAmount ?? rule.totalAmount ?? (periodAmount(rule, 1) + rule.amount * (rule.totalMonths - 1));
+        amortEditAmount.value = beforeAmount;
         amortEditMonths.value = remaining;
         renderAmortEdit();
       } catch (err) {
@@ -4472,7 +4487,21 @@
             return JSON.stringify(latest) === JSON.stringify(entry);
           }));
           if (matches.includes(false)) return false;
-          transaction.update(edit.ruleRef, { revision, updatedBy: ADMIN_NAME, updatedAt: Date.now() });
+          const at = Date.now();
+          const entry = {
+            version: revision.version,
+            at,
+            from: edit.first,
+            beforeAmount: edit.beforeAmount,
+            afterAmount: edit.fixed ? revision.rates[revision.from] : revision.totalAmount,
+            ...(edit.fixed ? {} : { beforePeriods: edit.remaining, afterPeriods: revision.months.length })
+          };
+          transaction.update(edit.ruleRef, {
+            revision,
+            revisionHistory: [...(current.revisionHistory || []), entry],
+            updatedBy: ADMIN_NAME,
+            updatedAt: at
+          });
           return true;
         });
         edit.saving = false;

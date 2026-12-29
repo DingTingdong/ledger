@@ -198,7 +198,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'catchUpFrom', 'updatedBy', 'updatedAt'])
         && request.resource.data.active is bool;
 
-      // 編輯後續期數。原始規則與已入帳明細保留，調整只寫入 revision。
+      // 編輯後續期數。原始規則與已入帳明細保留。
       function validRevision() {
         let r = request.resource.data.revision;
         let previous = resource.data.get('revision', {});
@@ -220,9 +220,31 @@ service cloud.firestore {
                     && r.firstAmount + (r.months.size() - 1) * r.amount <= r.totalAmount)));
       }
 
+      function validRevisionHistoryEntry(entry, revision) {
+        return entry is map
+          && entry.version == revision.version && entry.at == request.resource.data.updatedAt
+          && entry.from is string && entry.from.matches('[0-9]{4}-(0[1-9]|1[0-2])')
+          && entry.beforeAmount is number && entry.beforeAmount >= 0
+          && (('rates' in revision)
+            ? entry.keys().hasOnly(['version', 'at', 'from', 'beforeAmount', 'afterAmount'])
+              && entry.from == revision.from && entry.afterAmount == revision.rates[revision.from]
+            : entry.keys().hasOnly(['version', 'at', 'from', 'beforeAmount', 'afterAmount', 'beforePeriods', 'afterPeriods'])
+              && entry.afterAmount == revision.totalAmount && entry.afterPeriods == revision.months.size()
+              && entry.beforePeriods is int && entry.beforePeriods >= 0 && entry.beforePeriods <= 360
+              && (revision.months.size() == 0 || entry.from == revision.months[0]));
+      }
+
+      function appendsRevisionHistory() {
+        let previous = resource.data.get('revisionHistory', []);
+        let history = request.resource.data.revisionHistory;
+        return history is list && history.size() == previous.size() + 1
+          && history == previous.concat([history[previous.size()]])
+          && validRevisionHistoryEntry(history[previous.size()], request.resource.data.revision);
+      }
+
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revision', 'updatedBy', 'updatedAt'])
-        && validRevision();
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revision', 'revisionHistory', 'updatedBy', 'updatedAt'])
+        && validRevision() && appendsRevisionHistory();
 
       // 收入攤提的人數異動（只記人數、月份、退費，不記名字）
       allow update: if isAdmin()

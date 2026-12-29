@@ -366,6 +366,9 @@ async def main():
         rev = data["company_amortizations"]["rule_split"].get("revision", {})
         check("已入帳不變，鎖定月不排入新版分期", data["company_transactions"] == original and
               rev.get("months") == [_addm(first_open, offset) for offset in range(4)], rev)
+        await p.locator('[data-amort-history="rule_split"] summary').click()
+        history = await p.inner_text('[data-amort-history="rule_split"]')
+        check("攤提卡可查看修改前後的金額和期數", "$12,000 → $10,501" in history and "剩餘期數 3 → 4 期" in history and "起生效" in history, history)
 
         await edit_amort("rule_fixed")
         await p.fill("#amort-edit-amount", "3500")
@@ -373,6 +376,9 @@ async def main():
         data = await mockdb(p)
         check("每月固定從下一個可入帳月份調整", data["company_transactions"] == original and
               data["company_amortizations"]["rule_fixed"].get("revision", {}).get("rates") == {first_open: 3500})
+        await p.locator('[data-amort-history="rule_fixed"] summary').click()
+        history = await p.inner_text('[data-amort-history="rule_fixed"]')
+        check("每月固定紀錄顯示月額變更", "每月金額 $3,000 → $3,500" in history and "剩餘期數" not in history, history)
         await p.click(".nav-btn[data-tab=overview]")
         await p.click("#btn-next-month")
         await p.click("#btn-next-month")
@@ -396,7 +402,17 @@ async def main():
         data = await mockdb(p)
         check("停止後續入帳時保留原明細", data["company_transactions"] == new_rows and
               data["company_amortizations"]["rule_split"]["revision"]["months"] == [])
+        await p.locator('[data-amort-history="rule_split"] summary').click()
+        history = await p.inner_text('[data-amort-history="rule_split"]')
+        check("重新載入後仍可查看歷次修改，最新在前", "停止後續入帳" in history and
+              "$12,000 → $10,501" in history and history.index("停止後續入帳") < history.index("$12,000 → $10,501"), history)
         check("沒有 JS 錯誤（編輯攤提）", not errs, errs)
+        await ctx.close()
+        ctx, p, errs = await new_page(b, data)
+        await staff_login(p)
+        await p.click(".nav-btn[data-tab=amortization]")
+        await p.get_by_text("設備分期", exact=True).wait_for()
+        check("一般成員畫面沒有修改紀錄", await p.locator("[data-amort-history]").count() == 0)
         await ctx.close()
 
         # 支出分類排行
