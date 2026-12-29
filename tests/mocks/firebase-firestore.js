@@ -15,12 +15,34 @@ const ok=(v,c)=>{const x=v[c.field];return c.op==='=='?x===c.val:c.op==='>='?x>=
 const snapDocs=q=>{const d=load()[q.col]||{};const out=Object.keys(d).filter(id=>(q.conds||[]).every(c=>ok(d[id],c))).map(id=>({id,ref:{col:q.col,id},data:()=>d[id]}));window.__reads+=out.length;return out;};
 export async function getDocs(q){const docs=snapDocs(q);return {docs,empty:!docs.length,size:docs.length};}
 export async function getDoc(r){ if(r.col==='admin_probe'){ if(window.__isAdmin) return {exists:()=>false}; throw {code:'permission-denied'}; } const v=(load()[r.col]||{})[r.id]; return {exists:()=>!!v,data:()=>v?JSON.parse(JSON.stringify(v)):undefined}; }
+export const getDocFromServer = getDoc;
+export const getDocsFromServer = getDocs;
 export function setDoc(r,data,opts){const d=load();const col=(d[r.col]??={});const base=(opts&&opts.merge&&col[r.id])?col[r.id]:{};const o={...base};for(const[k,v]of Object.entries(data)){o[k]=(v&&v.__au)?[...(base[k]||[]),...v.__au]:v;}col[r.id]=o;save(d);notify();return window.__hang?new Promise(()=>{}):Promise.resolve();}
 export const arrayUnion=(...x)=>({__au:x});
 export async function updateDoc(r,p){const d=load();const o=d[r.col][r.id];for(const[k,v]of Object.entries(p)){if(v&&v.__au){o[k]=[...(o[k]||[]),...v.__au];}else o[k]=v;}save(d);notify();}
 export async function deleteDoc(r){const d=load();delete d[r.col][r.id];save(d);notify();}
 export function writeBatch(){const ops=[];return {delete(r){ops.push(r);},async commit(){const d=load();ops.forEach(r=>{delete (d[r.col]||{})[r.id];});save(d);notify();}};}
-export async function runTransaction(db,fn){let pending=null;const t={get:async r=>{const v=(load()[r.col]||{})[r.id];return{exists:()=>!!v};},set:(r,data)=>{pending=[r,data];}};const res=await fn(t);if(pending){const [r,data]=pending;const d=load();if((d[r.col]||{})[r.id])return false;(d[r.col]??={})[r.id]=data;save(d);notify();}return res;}
+export async function runTransaction(db, fn) {
+  let pending = null;
+  const transaction = {
+    get: async ref => ({ id: ref.id, ...await getDoc(ref) }),
+    set: (ref, data) => { pending = { ref, data }; },
+    update: (ref, data) => { pending = { ref, data, update: true }; }
+  };
+  const result = await fn(transaction);
+  if (pending) {
+    const { ref, data, update } = pending;
+    const dbData = load();
+    const documents = dbData[ref.col] ??= {};
+    const existing = documents[ref.id];
+    if (update && !existing) throw { code: "not-found" };
+    if (!update && existing) return false;
+    documents[ref.id] = update ? { ...existing, ...data } : data;
+    save(dbData);
+    notify();
+  }
+  return result;
+}
 export function onSnapshot(q,opts,cb){if(typeof opts==='function')cb=opts;if(q.id){const f=()=>setTimeout(()=>{const v=(load()[q.col]||{})[q.id];cb({exists:()=>!!v,data:()=>v,metadata:{fromCache:false}});},0);listeners.add(f);f();return()=>listeners.delete(f);}const f=()=>setTimeout(()=>cb({docs:snapDocs(q),metadata:{fromCache:false,hasPendingWrites:false}}),0);listeners.add(f);f();return()=>listeners.delete(f);}
 export const initializeFirestore=()=>({}); export const persistentLocalCache=()=>({}); export const persistentMultipleTabManager=()=>({});
 export async function terminate(){} export async function clearIndexedDbPersistence(){ window.__cacheCleared=true; }

@@ -67,6 +67,23 @@ service cloud.firestore {
         && d.createdAt is int;
     }
 
+    // 舊分頁不能用調整前的規則替已編輯的攤提入帳。
+    function validAmortizationRevision(d) {
+      let ruleId = d.get('amortRuleId', d.amortizationId);
+      let rule = get(/databases/$(database)/documents/company_amortizations/$(ruleId)).data;
+      let revision = rule.get('revision', {});
+      return (d.amortizationId == ruleId
+          || (ruleId.matches('rule_[a-zA-Z0-9_-]+') && d.amortizationId.matches(ruleId + '_v[0-9]+')))
+        && d.get('amortRevision', 0) == revision.get('version', 0)
+        && (!('rates' in revision) || (rule.active == true
+          && d.month >= rule.get('catchUpFrom', rule.startMonth)
+          && (d.month < revision.from || d.amount == revision.rates[revision.from])))
+        && (!('months' in revision) || (d.amortizationId == ruleId && rule.active == true
+          && d.month in revision.months && d.month >= rule.get('catchUpFrom', rule.startMonth)
+          && d.type == rule.get('type', 'expense')
+          && d.amount == (d.month == revision.months[0] ? revision.firstAmount : revision.amount)));
+    }
+
     // ---------------- 收支明細 ----------------
     match /company_transactions/{txId} {
       allow read: if isCompany();
@@ -82,7 +99,8 @@ service cloud.firestore {
           (txId.matches('tx_.*') && request.resource.data.isAutoAmortization == false)
           || (txId.matches('auto_.*')
               && request.resource.data.isAutoAmortization == true
-              && txId == 'auto_' + request.resource.data.amortizationId + '_' + request.resource.data.month)
+              && txId == 'auto_' + request.resource.data.amortizationId + '_' + request.resource.data.month
+              && validAmortizationRevision(request.resource.data))
         );
 
       // 從完整備份還原：只有管理員、只能補回不存在的明細（create 本來就不能蓋掉現有資料），保留原本的經手人與請款狀態
@@ -175,10 +193,36 @@ service cloud.firestore {
         && request.resource.data.restoredFromBackup is int
         && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 1000000000;
 
-      // 只允許暫停 / 恢復，不允許事後改金額或起始月（要改請刪除後重建，避免歷史期數錯亂）
+      // 暫停 / 恢復。
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'catchUpFrom', 'updatedBy', 'updatedAt'])
         && request.resource.data.active is bool;
+
+      // 編輯後續期數。原始規則與已入帳明細保留，調整只寫入 revision。
+      function validRevision() {
+        let r = request.resource.data.revision;
+        let previous = resource.data.get('revision', {});
+        return r is map && r.version is int && r.version == previous.get('version', 0) + 1
+          && request.resource.data.updatedBy == '管理員' && request.resource.data.updatedAt is int
+          && ((resource.data.get('totalMonths', 0) == 0 && r.keys().hasOnly(['version', 'from', 'rates'])
+                && r.from is string && r.from.matches('[0-9]{4}-(0[1-9]|1[0-2])')
+                && r.rates is map && r.rates[r.from] is number
+                && r.rates[r.from] > 0 && r.rates[r.from] < 1000000000)
+            || (resource.data.totalMonths > 0 && resource.data.get('perPerson', 0) == 0
+                && r.keys().hasOnly(['version', 'months', 'totalAmount', 'amount', 'firstAmount'])
+                && r.months is list && r.months.size() <= 360 && r.months.toSet().size() == r.months.size()
+                && r.totalAmount is number && r.totalAmount >= 0 && r.totalAmount < 1000000000
+                && r.amount is int && r.firstAmount is int
+                && (r.months.size() == 0
+                  ? r.amount == 0 && r.firstAmount == 0
+                  : r.amount > 0 && r.firstAmount >= r.amount
+                    && r.firstAmount - r.amount < r.months.size()
+                    && r.firstAmount + (r.months.size() - 1) * r.amount <= r.totalAmount)));
+      }
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revision', 'updatedBy', 'updatedAt'])
+        && validRevision();
 
       // 收入攤提的人數異動（只記人數、月份、退費，不記名字）
       allow update: if isAdmin()

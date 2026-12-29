@@ -223,6 +223,29 @@
     </form>
   </div>
 
+  <!-- 編輯攤提 -->
+  <div id="amort-edit-modal" class="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] hidden items-end sm:items-center justify-center p-3 sm:p-4">
+    <form id="amort-edit-form" class="bg-[var(--surface)] rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 border border-[var(--rule)] space-y-4" role="dialog" aria-modal="true" aria-labelledby="amort-edit-title" novalidate>
+      <div>
+        <h3 id="amort-edit-title" class="text-base font-bold text-[var(--ink)]">編輯攤提</h3>
+        <p id="amort-edit-name" class="text-sm text-[var(--muted)] mt-1 break-words"></p>
+      </div>
+      <div>
+        <label id="amort-edit-label" for="amort-edit-amount" class="block text-sm font-semibold text-[var(--ink)] mb-1"></label>
+        <input type="number" id="amort-edit-amount" min="0" step="0.01" inputmode="decimal" class="w-full px-3.5 py-2.5 text-base text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] min-h-[44px]" />
+      </div>
+      <div id="amort-edit-months-wrap">
+        <label for="amort-edit-months" class="block text-sm font-semibold text-[var(--ink)] mb-1">剩餘期數</label>
+        <input type="number" id="amort-edit-months" min="0" max="360" step="1" inputmode="numeric" class="w-full px-3.5 py-2.5 text-base text-[var(--ink)] tabular-nums bg-[var(--paper)] border border-[var(--rule)] rounded-xl focus:outline-none focus:border-[var(--ink)] min-h-[44px]" />
+      </div>
+      <p id="amort-edit-preview" class="text-sm font-semibold text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl px-3.5 py-3 leading-relaxed" style="white-space: pre-line" aria-live="polite"></p>
+      <div class="flex gap-2.5">
+        <button type="button" id="amort-edit-cancel" class="flex-1 min-h-[44px] rounded-xl bg-[var(--paper)] hover:bg-[var(--tint-hover)] border border-[var(--rule)] text-sm font-semibold text-[var(--ink)] transition-craft">取消</button>
+        <button type="submit" id="amort-edit-save" class="flex-1 min-h-[44px] rounded-xl bg-[var(--ink)] hover:bg-[var(--ink-hover)] text-sm font-bold text-[var(--on-ink)] disabled:opacity-60 transition-craft">儲存</button>
+      </div>
+    </form>
+  </div>
+
   <!-- 明細詳情／編輯 -->
   <div id="edit-modal" class="fixed inset-0 z-[70] bg-black/50 backdrop-blur-[2px] hidden items-end sm:items-center justify-center p-3 sm:p-4">
     <form id="edit-form" class="bg-[var(--surface)] rounded-2xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 border border-[var(--rule)]" role="dialog" aria-modal="true" aria-labelledby="edit-title" novalidate>
@@ -1012,6 +1035,8 @@
       doc,
       getDoc,
       getDocs,
+      getDocFromServer,
+      getDocsFromServer,
       setDoc,
       updateDoc,
       deleteDoc,
@@ -1390,6 +1415,7 @@
     }
 
     function ruleLastMonth(rule) {
+      if (rule.revision?.months) return rule.revision.months.at(-1) || null;
       const total = Number(rule.totalMonths) || 0;
       return total > 0 ? addMonths(rule.startMonth, total - 1) : null;
     }
@@ -1398,6 +1424,7 @@
       if (rule.active === false || !rule.startMonth) return [];
       let from = rule.startMonth;
       if (rule.catchUpFrom && rule.catchUpFrom > from) from = rule.catchUpFrom;
+      if (rule.revision?.months) return rule.revision.months.filter(mk => mk >= from && mk <= upToMonthKey);
       let to = upToMonthKey;
       const last = ruleLastMonth(rule);
       if (last && last < to) to = last;
@@ -1497,21 +1524,24 @@
 
     async function createAutoEntryOnce(rule, monthKey) {
       const ref = doc(db, TX_COL, autoDocId(rule.id, monthKey));
+      const ruleRef = doc(db, AMORT_COL, rule.id);
       const [y, m] = monthKey.split("-").map(Number);
-      const totalMonths = Number(rule.totalMonths) || 0;
-      const period = diffMonths(rule.startMonth, monthKey) + 1;
-      const periodTag = totalMonths > 0 ? `（第 ${period}/${totalMonths} 期）` : "";
 
       return runTransaction(db, async (t) => {
         const snap = await t.get(ref);
         if (snap.exists()) return false;
+        const ruleSnap = await t.get(ruleRef);
+        if (!ruleSnap.exists()) return false;
+        const current = { ...ruleSnap.data(), id: ruleRef.id };
+        if (!dueMonthsForRule(current, monthKey).includes(monthKey)) return false;
+        const { amount, tag } = scheduledAmortization(current, monthKey);
         t.set(ref, {
           id: ref.id,
-          type: rule.type === "income" ? "income" : "expense",
-          amount: periodAmount(rule, period),
-          category: rule.category,
-          note: `${rule.title}${periodTag}`,
-          date: getValidDateInMonth(y, m, rule.dayOfMonth),
+          type: current.type === "income" ? "income" : "expense",
+          amount,
+          category: current.category,
+          note: `${current.title}${tag}`,
+          date: getValidDateInMonth(y, m, current.dayOfMonth),
           month: monthKey,
           createdBy: "系統自動攤提",
           postedBy: state.operatorName || "-",
@@ -1519,7 +1549,8 @@
           createdDeviceLabel: DEVICE.label,
           createdAt: Date.now(),
           isAutoAmortization: true,
-          amortizationId: rule.id
+          amortizationId: current.id,
+          ...(current.revision ? { amortRevision: current.revision.version } : {})
         });
         return true;
       });
@@ -1569,7 +1600,12 @@
       const [y, m] = monthKey.split("-").map(Number);
       return state.amortizations
         .filter(r => r.active !== false && r.startMonth && r.startMonth <= monthKey)
-        .filter(r => { const last = ruleLastMonth(r); return !last || monthKey <= last; })
+        .filter(r => !r.revision || ((!r.catchUpFrom || monthKey >= r.catchUpFrom) && !isMonthLocked(monthKey)))
+        .filter(r => {
+          if (r.revision?.months) return r.revision.months.includes(monthKey);
+          const last = ruleLastMonth(r);
+          return !last || monthKey <= last;
+        })
         .filter(r => !state.autoIdSet.has(autoDocId(r.id, monthKey)))
         .filter(r => !isHeadcountRule(r) || hcExpectedNet(r, monthKey) !== 0)
         .map(r => {
@@ -1581,14 +1617,13 @@
               date: getValidDateInMonth(y, m, r.dayOfMonth), createdBy: "系統預估", isAutoAmortization: true, projected: true
             };
           }
-          const total = Number(r.totalMonths) || 0;
-          const period = diffMonths(r.startMonth, monthKey) + 1;
+          const { amount, tag } = scheduledAmortization(r, monthKey);
           return {
             id: `projected_${r.id}`,
             type: r.type === "income" ? "income" : "expense",
-            amount: periodAmount(r, period),
+            amount,
             category: r.category,
-            note: `${r.title}${total > 0 ? `（第 ${period}/${total} 期）` : ""}`,
+            note: `${r.title}${tag}`,
             date: getValidDateInMonth(y, m, r.dayOfMonth),
             createdBy: "系統預估",
             isAutoAmortization: true,
@@ -3116,6 +3151,7 @@
         const totalMonths = Number(rule.totalMonths) || 0;
         // 以「實際已入帳且未作廢」的明細計算期數，而不是用瀏覽中的月份推算
         const posted = state.autoDocs.filter(t => t.amortizationId === rule.id && !t.voided && !t.deleted).length;
+        const revision = rule.revision;
 
         let periodBadge = `不限期數，已記 ${posted} 期`;
         const hc = isHeadcountRule(rule);
@@ -3142,6 +3178,13 @@
           const last = ruleLastMonth(rule);
           if (last && last < realNowMonthKey()) periodBadge += "，已期滿";
         }
+        const remainingMonths = revision?.months?.filter(mk =>
+          (!rule.catchUpFrom || mk >= rule.catchUpFrom) && !state.autoIdSet.has(autoDocId(rule.id, mk)));
+        if (remainingMonths) periodBadge = `已記 ${posted} 期，剩 ${remainingMonths.length} 期`;
+        const latestRate = revision?.rates && Object.keys(revision.rates).sort().at(-1);
+        const monthlyAmount = hc ? hcBase(rule).b * hcPresent(rule, hcNowMk)
+          : revision?.months ? revision.amount : latestRate ? revision.rates[latestRate] : rule.amount;
+        const totalAmount = revision?.totalAmount ?? rule.totalAmount;
 
         const statusBadge = isActive
           ? `<span class="shrink-0 whitespace-nowrap text-xs font-bold px-2 py-0.5 rounded bg-[var(--ok-bg)] text-[var(--income)] border border-[var(--ok-line)]">啟用中</span>`
@@ -3158,16 +3201,18 @@
                 每月 ${escapeHTML(rule.dayOfMonth)} 號　${escapeHTML(rule.category)}<br />起於 ${escapeHTML(ymText(rule.startMonth))}
               </p>
               <div class="text-right tabular-nums shrink-0">
-                <div class="num text-base font-semibold text-[var(${rule.type === "income" ? "--income" : "--expense"})]">${rule.type === "income" ? "+" : "−"}${formatCurrency(hc ? hcBase(rule).b * hcPresent(rule, hcNowMk) : rule.amount)}<span class="text-xs font-normal text-[var(--muted)]"> /月</span></div>
-                ${Number(rule.totalAmount) > 0 ? `<span class="block text-xs text-[var(--muted)]">${hc ? `每人 ${formatCurrency(rule.perPerson)}，開始 ${escapeHTML(rule.headcount)} 人` : `總額 ${formatCurrency(rule.totalAmount)}${Number(rule.firstAmount) !== Number(rule.amount) ? `，第 1 期 ${formatCurrency(rule.firstAmount)}` : ""}`}</span>` : ""}
+                <div class="num text-base font-semibold text-[var(${rule.type === "income" ? "--income" : "--expense"})]">${remainingMonths?.length === 0 ? "已結束" : `${rule.type === "income" ? "+" : "−"}${formatCurrency(monthlyAmount)}<span class="text-xs font-normal text-[var(--muted)]"> /月</span>`}</div>
+                ${Number(totalAmount) > 0 ? `<span class="block text-xs text-[var(--muted)]">${hc ? `每人 ${formatCurrency(rule.perPerson)}，開始 ${escapeHTML(rule.headcount)} 人` : `總額 ${formatCurrency(totalAmount)}${revision ? "" : Number(rule.firstAmount) !== Number(rule.amount) ? `，第 1 期 ${formatCurrency(rule.firstAmount)}` : ""}`}</span>` : ""}
               </div>
             </div>
             ${hcHtml}
-            <div class="mt-3 pt-3 border-t border-[var(--rule)] flex items-center justify-between gap-2">
+            <div class="mt-3 pt-3 border-t border-[var(--rule)] flex flex-wrap items-center justify-between gap-2">
               <span class="text-xs font-semibold text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] px-2.5 py-0.5 rounded-md tabular-nums">
                 ${periodBadge}
               </span>
               <div class="flex items-center gap-1.5 ${state.isAdmin ? "" : "hidden"}">
+                ${hc ? "" : `<button type="button" data-edit-amort="${escapeHTML(rule.id)}"
+                  class="min-h-[44px] px-3 rounded-lg text-xs font-semibold bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-[var(--ink)] border border-[var(--rule)] transition-craft">編輯</button>`}
                 <button type="button" data-toggle-amort="${escapeHTML(rule.id)}" data-active="${isActive}"
                   class="min-h-[44px] px-4 rounded-lg text-xs font-semibold bg-[var(--paper)] hover:bg-[var(--tint-hover)] text-[var(--ink)] border border-[var(--rule)] transition-craft">
                   ${isActive ? "暫停" : "恢復"}
@@ -4104,6 +4149,24 @@
       return period === 1 && Number(rule.firstAmount) > 0 ? Number(rule.firstAmount) : Number(rule.amount);
     }
 
+    function scheduledAmortization(rule, monthKey) {
+      const revision = rule.revision;
+      if (revision?.months) {
+        const index = revision.months.indexOf(monthKey);
+        return {
+          amount: index === 0 ? revision.firstAmount : revision.amount,
+          tag: `（調整後第 ${index + 1}/${revision.months.length} 期）`
+        };
+      }
+      if (revision?.rates) {
+        const effective = Object.keys(revision.rates).filter(mk => mk <= monthKey).sort().at(-1);
+        return { amount: effective ? revision.rates[effective] : Number(rule.amount), tag: "" };
+      }
+      const period = diffMonths(rule.startMonth, monthKey) + 1;
+      const total = Number(rule.totalMonths) || 0;
+      return { amount: periodAmount(rule, period), tag: total > 0 ? `（第 ${period}/${total} 期）` : "" };
+    }
+
     document.getElementById("amort-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.isAdmin) { showToast("固定攤提規則僅限管理員設定", "error"); return; }
@@ -4252,9 +4315,185 @@
       finally { btn.disabled = false; }
     });
 
-    // 暫停 / 恢復 / 刪除規則
+    const amortEditModal = document.getElementById("amort-edit-modal");
+    const amortEditAmount = document.getElementById("amort-edit-amount");
+    const amortEditMonths = document.getElementById("amort-edit-months");
+    const amortEditPreview = document.getElementById("amort-edit-preview");
+    const amortEditSave = document.getElementById("amort-edit-save");
+    let amortEdit = null;
+
+    // 作廢的月份仍保留文件，不能自動補記。金額只計入帳本中有效的明細。
+    function amortEditEntry(snap) {
+      const data = snap.data();
+      if (!data) return null;
+      return { id: snap.id, month: data.month, amount: Number(data.amount), excluded: !!(data.deleted || data.voided) };
+    }
+
+    function amortEditDraft(edit) {
+      const { rule, entries, locked, first, fixed } = edit;
+      const version = (rule.revision?.version || 0) + 1;
+      const amount = amortEditAmount.valueAsNumber;
+      if (!(amount >= 0 && amount < 1000000000) || amortEditAmount.validity.stepMismatch) {
+        return { error: "請填有效金額，最多兩位小數。" };
+      }
+      if (fixed) {
+        if (!amount) return { error: "每月金額必須大於 0。要停止入帳請用「暫停」。" };
+        const rates = Object.fromEntries(Object.entries(rule.revision?.rates || {}).filter(([mk]) => mk < first));
+        rates[first] = amount;
+        const pause = rule.active === false ? "恢復後才會入帳。" : "";
+        return { revision: { version, from: first, rates }, preview: `${ymText(first)}起，每月 ${formatCurrency(amount)}。${pause}` };
+      }
+
+      const postedCents = entries.filter(entry => !entry.excluded).reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0);
+      const balanceCents = Math.round(amount * 100) - postedCents;
+      const summary = `已入帳 ${formatCurrency(postedCents / 100)}`;
+      if (balanceCents < 0) return { error: `${summary}，比新總金額多 ${formatCurrency(-balanceCents / 100)}。` };
+      if (!balanceCents) {
+        return {
+          revision: { version, months: [], totalAmount: amount, amount: 0, firstAmount: 0 },
+          preview: `${summary}。儲存後停止後續入帳。`
+        };
+      }
+      const count = amortEditMonths.valueAsNumber;
+      const balance = balanceCents / 100;
+      if (!Number.isInteger(count) || count < 1 || count > 360) return { error: `${summary}，剩 ${formatCurrency(balance)}。請填 1～360 期。` };
+      if (!Number.isInteger(balance) || balance < count) return { error: `${summary}，剩 ${formatCurrency(balance)}。每期至少 1 元且須為整數。` };
+      const months = [];
+      for (let mk = first; months.length < count; mk = addMonths(mk, 1)) {
+        if (!locked.has(mk)) months.push(mk);
+      }
+      const monthly = Math.floor(balance / count);
+      const firstAmount = balance - monthly * (count - 1);
+      const breakdown = firstAmount === monthly ? `每期 ${formatCurrency(monthly)}`
+        : `首期 ${formatCurrency(firstAmount)}，之後各 ${formatCurrency(monthly)}`;
+      const pause = rule.active === false ? "\n恢復後才會入帳。" : "";
+      return {
+        revision: { version, months, totalAmount: amount, amount: monthly, firstAmount },
+        preview: `${summary}，剩 ${formatCurrency(balance)}。\n${ymText(first)}起分 ${count} 期，${breakdown}。${pause}`
+      };
+    }
+
+    function renderAmortEdit() {
+      if (!amortEdit?.rule) return;
+      const draft = amortEditDraft(amortEdit);
+      amortEditPreview.textContent = draft.error || draft.preview;
+      amortEditSave.disabled = !!draft.error;
+    }
+
+    function closeAmortEdit() {
+      if (amortEdit?.saving) return;
+      amortEdit = null;
+      amortEditModal.classList.add("hidden");
+      amortEditModal.classList.remove("flex");
+    }
+
+    async function openAmortEdit(ruleId) {
+      const edit = {};
+      amortEdit = edit;
+      amortEditModal.classList.remove("hidden");
+      amortEditModal.classList.add("flex");
+      document.getElementById("amort-edit-name").textContent = "";
+      document.getElementById("amort-edit-label").textContent = "金額";
+      document.getElementById("amort-edit-months-wrap").classList.add("hidden");
+      amortEditAmount.value = "";
+      amortEditMonths.value = "";
+      amortEditAmount.disabled = true;
+      amortEditSave.disabled = true;
+      amortEditPreview.textContent = "正在讀取已入帳金額…";
+      try {
+        const ruleRef = doc(db, AMORT_COL, ruleId);
+        const lockRef = doc(db, ...LOCKS_PATH);
+        const [snap, posted, locks] = await Promise.all([
+          getDocFromServer(ruleRef),
+          getDocsFromServer(query(collection(db, TX_COL), where("amortizationId", "==", ruleId))),
+          getDocFromServer(lockRef)
+        ]);
+        if (amortEdit !== edit || !state.isAdmin) return;
+        const rule = snap.exists() && { ...snap.data(), id: ruleId };
+        if (!rule || isHeadcountRule(rule)) {
+          amortEditPreview.textContent = "找不到可編輯的攤提。";
+          return;
+        }
+        const entries = posted.docs.map(amortEditEntry);
+        const locked = new Set(locks.data()?.months || []);
+        const latest = entries.map(entry => entry.month).sort().at(-1);
+        const fixed = !Number(rule.totalMonths);
+        const now = realNowMonthKey();
+        let first = [rule.startMonth, rule.catchUpFrom, latest && addMonths(latest, 1)].filter(Boolean).sort().at(-1);
+        if ((fixed || rule.active === false) && now > first) first = now;
+        while (locked.has(first)) first = addMonths(first, 1);
+        const remaining = dueMonthsForRule({ ...rule, active: true }, ruleLastMonth(rule) || first)
+          .filter(mk => mk >= first && !locked.has(mk)).length;
+        Object.assign(edit, { rule, ruleRef, lockRef, entries, locked, first, fixed, now });
+        document.getElementById("amort-edit-name").textContent = rule.title;
+        document.getElementById("amort-edit-label").textContent = fixed ? "每月金額" : "新總金額";
+        document.getElementById("amort-edit-months-wrap").classList.toggle("hidden", fixed);
+        amortEditAmount.disabled = false;
+        amortEditAmount.value = fixed ? scheduledAmortization(rule, first).amount
+          : rule.revision?.totalAmount ?? rule.totalAmount ?? (periodAmount(rule, 1) + rule.amount * (rule.totalMonths - 1));
+        amortEditMonths.value = remaining;
+        renderAmortEdit();
+      } catch (err) {
+        if (amortEdit === edit) amortEditPreview.textContent = `讀取失敗${permissionHint(err)}`;
+      }
+    }
+
+    document.getElementById("amort-edit-cancel").addEventListener("click", closeAmortEdit);
+    [amortEditAmount, amortEditMonths].forEach(input => input.addEventListener("input", renderAmortEdit));
+    document.getElementById("amort-edit-form").addEventListener("submit", async e => {
+      e.preventDefault();
+      const edit = amortEdit;
+      if (!state.isAdmin || !edit?.rule || edit.saving) return;
+      const { revision, error } = amortEditDraft(edit);
+      if (error) return;
+      edit.saving = true;
+      amortEditSave.disabled = true;
+      amortEditAmount.disabled = true;
+      amortEditMonths.disabled = true;
+      try {
+        const saved = await runTransaction(db, async transaction => {
+          const [ruleSnap, lockSnap] = await Promise.all([transaction.get(edit.ruleRef), transaction.get(edit.lockRef)]);
+          const current = ruleSnap.data();
+          if (!current || edit.now !== realNowMonthKey()
+              || current.updatedAt !== edit.rule.updatedAt || current.active !== edit.rule.active
+              || current.catchUpFrom !== edit.rule.catchUpFrom || current.revision?.version !== edit.rule.revision?.version) return false;
+          const locked = lockSnap.data()?.months || [];
+          if (new Set(locked).size !== edit.locked.size || locked.some(mk => !edit.locked.has(mk))) return false;
+
+          // 重新確認已入帳的金額，以及可能被另一個裝置搶先建立的到期明細。
+          const expected = new Map(edit.entries.map(entry => [entry.id, entry]));
+          const due = [...dueMonthsForRule(edit.rule, edit.now), ...dueMonthsForRule({ ...edit.rule, revision }, edit.now)];
+          due.forEach(mk => {
+            const id = autoDocId(edit.rule.id, mk);
+            if (!expected.has(id)) expected.set(id, null);
+          });
+          const matches = await Promise.all([...expected].map(async ([id, entry]) => {
+            const latest = amortEditEntry(await transaction.get(doc(db, TX_COL, id)));
+            return JSON.stringify(latest) === JSON.stringify(entry);
+          }));
+          if (matches.includes(false)) return false;
+          transaction.update(edit.ruleRef, { revision, updatedBy: ADMIN_NAME, updatedAt: Date.now() });
+          return true;
+        });
+        edit.saving = false;
+        closeAmortEdit();
+        if (saved) showToast("已更新攤提", "success");
+        else showToast("帳目或攤提已更新，請重新開啟編輯確認金額。", "error");
+      } catch (err) {
+        showToast(err.code === "permission-denied" ? "無法儲存，請確認 Firebase 已發布新版規則。" : `儲存失敗${permissionHint(err)}`, "error");
+      } finally {
+        edit.saving = false;
+        amortEditAmount.disabled = false;
+        amortEditMonths.disabled = false;
+        renderAmortEdit();
+      }
+    });
+
+    // 編輯 / 暫停 / 恢復 / 刪除規則
     document.getElementById("amort-list").addEventListener("click", async (e) => {
       if (!state.isAdmin) return;
+      const editBtn = e.target.closest("[data-edit-amort]");
+      if (editBtn) { openAmortEdit(editBtn.dataset.editAmort); return; }
       const hcOpen = e.target.closest("[data-hc-open]");
       if (hcOpen) { openHcModal(hcOpen.dataset.hcOpen); return; }
       const hcDel = e.target.closest("[data-hc-del]");
@@ -4365,7 +4604,8 @@
     // ---------- 彈出視窗共通行為：Esc 關閉、背景不捲動、打開時把焦點放進視窗 ----------
     const MODALS = [
       ["confirm-modal", "confirm-cancel-btn"], ["edit-modal", "edit-cancel-btn"],
-      ["owner-modal", "owner-cancel-btn"], ["switch-modal", "switch-cancel-btn"], ["hc-modal", "hc-cancel-btn"]
+      ["owner-modal", "owner-cancel-btn"], ["switch-modal", "switch-cancel-btn"], ["hc-modal", "hc-cancel-btn"],
+      ["amort-edit-modal", "amort-edit-cancel"]
     ];
     const isOpen = id => !document.getElementById(id).classList.contains("hidden");
     const syncModalState = () => {

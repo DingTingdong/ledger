@@ -331,6 +331,74 @@ async def main():
         check("沒有 JS 錯誤（鎖定）", not errs, errs)
         await ctx.close()
 
+        # 編輯攤提：用實際入帳金額重算，跳過鎖定月，已入帳明細不變
+        next_month, first_open = _addm(M, 1), _addm(M, 2)
+        split = {**_rule, "id": "rule_split", "title": "設備分期", "type": "expense",
+                 "startMonth": _addm(M, -1), "amount": 2000, "totalAmount": 12000, "firstAmount": 2000,
+                 "category": "雜支"}
+        del split["perPerson"], split["headcount"]
+        fixed = {**split, "id": "rule_fixed", "title": "每月房租", "amount": 3000, "totalMonths": 0, "startMonth": M}
+        del fixed["totalAmount"], fixed["firstAmount"]
+        seed = {"company_amortizations": {r["id"]: r for r in [split, fixed]},
+                "settings": {"locks": {"months": [next_month], "log": []}}}
+        ctx, p, errs = await new_page(b, seed, "window.__preset='google'; window.__isAdmin=true;")
+        await p.wait_for_function("Object.keys(JSON.parse(localStorage.__mockdb).company_transactions || {}).length === 3")
+        await p.click(".nav-btn[data-tab=amortization]")
+
+        async def edit_amort(rule_id):
+            await p.click(f'[data-edit-amort="{rule_id}"]')
+            await p.locator("#amort-edit-amount:enabled").wait_for()
+
+        async def save_amort():
+            await p.click("#amort-edit-save")
+            await p.locator("#amort-edit-modal").wait_for(state="hidden")
+
+        original = (await mockdb(p))["company_transactions"]
+        await edit_amort("rule_split")
+        await p.fill("#amort-edit-amount", "3999")
+        check("新總金額低於已入帳金額會擋下", await p.is_disabled("#amort-edit-save") and "多 $1" in await p.inner_text("#amort-edit-preview"))
+        await p.fill("#amort-edit-amount", "10501")
+        await p.fill("#amort-edit-months", "4")
+        preview = await p.inner_text("#amort-edit-preview")
+        check("預覽先扣掉已入帳金額，零頭放在剩餘首期", all(text in preview for text in ["$4,000", "$6,501", "$1,626", "$1,625"]), preview)
+        await save_amort()
+        data = await mockdb(p)
+        rev = data["company_amortizations"]["rule_split"].get("revision", {})
+        check("已入帳不變，鎖定月不排入新版分期", data["company_transactions"] == original and
+              rev.get("months") == [_addm(first_open, offset) for offset in range(4)], rev)
+
+        await edit_amort("rule_fixed")
+        await p.fill("#amort-edit-amount", "3500")
+        await save_amort()
+        data = await mockdb(p)
+        check("每月固定從下一個可入帳月份調整", data["company_transactions"] == original and
+              data["company_amortizations"]["rule_fixed"].get("revision", {}).get("rates") == {first_open: 3500})
+        await p.click(".nav-btn[data-tab=overview]")
+        await p.click("#btn-next-month")
+        await p.click("#btn-next-month")
+        projected = await p.inner_text("#transaction-list")
+        check("總覽預估使用調整後的分期和每月金額", "$1,626" in projected and "$3,500" in projected, projected)
+
+        from datetime import datetime
+        await p.clock.set_fixed_time(datetime.fromisoformat(first_open + "-10T12:00:00"))
+        await p.reload()
+        await p.wait_for_function("id => !!JSON.parse(localStorage.__mockdb).company_transactions[id]", arg=f"auto_rule_fixed_{first_open}")
+        data = await mockdb(p)
+        new_rows = data["company_transactions"]
+        check("到期照新金額入帳", new_rows.get(f"auto_rule_split_{first_open}", {}).get("amount") == 1626 and
+              new_rows[f"auto_rule_fixed_{first_open}"]["amount"] == 3500 and
+              f"auto_rule_split_{next_month}" not in new_rows and f"auto_rule_fixed_{next_month}" not in new_rows)
+        await p.click(".nav-btn[data-tab=amortization]")
+        await edit_amort("rule_split")
+        await p.fill("#amort-edit-amount", "5626")
+        check("總金額等於已入帳時預覽停止後續入帳", "停止後續入帳" in await p.inner_text("#amort-edit-preview"))
+        await save_amort()
+        data = await mockdb(p)
+        check("停止後續入帳時保留原明細", data["company_transactions"] == new_rows and
+              data["company_amortizations"]["rule_split"]["revision"]["months"] == [])
+        check("沒有 JS 錯誤（編輯攤提）", not errs, errs)
+        await ctx.close()
+
         # 支出分類排行
         ctx, p, errs = await new_page(b, {"company_transactions": {t["id"]: t for t in [_tx(1, "expense", 300), {**_tx(2, "expense", 700), "category": "房租"}]}})
         await staff_login(p)
