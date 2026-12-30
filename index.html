@@ -1125,6 +1125,7 @@
     // 奶蛙門檻：本月虧到 broke 就破產；賺到 rich 就大賺
     let MASCOT_LEVELS = { broke: 50000, rich: 100000 };
     let LAST_BACKUP_AT = 0;
+    let backupDateSyncing = false;
     const DEFAULT_CONFIG = () => ({
       staffNames: [...STAFF_NAMES],
       expenseCategories: [...CATEGORIES.expense],
@@ -1168,11 +1169,16 @@
       const ml = c.mascotLevels || {};
       const okN = v => { const n = Math.round(Number(v)); return n > 0 && n < 1e9 ? n : 0; };
       MASCOT_LEVELS = { broke: okN(ml.broke) || BUILTIN_CONFIG.mascotLevels.broke, rich: okN(ml.rich) || BUILTIN_CONFIG.mascotLevels.rich };
-      LAST_BACKUP_AT = Number(c.lastBackupAt) || 0;
     }
 
     // 先用手機裡上次存的設定，讓畫面立刻正確
-    try { const cached = JSON.parse(localStorage.getItem(CONFIG_CACHE_KEY) || "null"); if (cached) applyConfig(cached); } catch {}
+    try {
+      const cached = JSON.parse(localStorage.getItem(CONFIG_CACHE_KEY) || "null");
+      if (cached) {
+        applyConfig(cached);
+        LAST_BACKUP_AT = Number(cached.lastBackupAt) || 0;
+      }
+    } catch {}
 
     const SESSION_KEY = "company_ledger_801d1_session";
     const TX_COL = "company_transactions";
@@ -2525,9 +2531,9 @@
       cfgDraft.expenseCategories.forEach(c => { if (cfgDraft.budgets[c] > 0) budgets[c] = cfgDraft.budgets[c]; });
       if (!(cfgDraft.mascotLevels.broke > 0) || !(cfgDraft.mascotLevels.rich > 0)) { showToast("奶蛙的兩個金額都要大於 0", "error"); btn.disabled = false; return; }
       const payload = { ...cfgDraft, categoryHints: hints, budgets, updatedAt: Date.now(), updatedBy: ADMIN_NAME };
-      if (LAST_BACKUP_AT) payload.lastBackupAt = LAST_BACKUP_AT;   // 存設定時不要洗掉上次備份時間
       try {
-        await withOfflineTimeout(setDoc(doc(db, ...CONFIG_REF_PATH), payload));
+        // 分類說明與預算整張替換，備份時間由備份流程更新。
+        await withOfflineTimeout(setDoc(doc(db, ...CONFIG_REF_PATH), payload, { mergeFields: Object.keys(payload) }));
         cfgDraft = null; cfgEditing = false;   // 雲端設定更新時會重畫（Firestore 會先用本機寫入觸發一次）
         showToast("設定已儲存，所有人的畫面都會更新", "success");
       } catch (err) {
@@ -3415,10 +3421,14 @@
       const days = LAST_BACKUP_AT ? Math.floor((Date.now() - LAST_BACKUP_AT) / 86400000) : null;
       last.textContent = "上次備份：" + (LAST_BACKUP_AT
         ? `${new Date(LAST_BACKUP_AT).toLocaleDateString("zh-TW")}（${days === 0 ? "今天" : `${days} 天前`}）` : "還沒有");
-      const due = state.isAdmin && state.inApp && (days === null || days >= BACKUP_REMIND_DAYS) && (state.transactions.length > 0 || LAST_BACKUP_AT);
-      banner.classList.toggle("hidden", !due);
-      banner.classList.toggle("flex", !!due);
-      document.getElementById("backup-banner-text").textContent = days === null ? "還沒有備份過帳本" : `已經 ${days} 天沒備份了`;
+      if (backupDateSyncing) last.textContent += " · 備份時間等待同步";
+      const due = (days === null || days >= BACKUP_REMIND_DAYS) && (state.transactions.length > 0 || LAST_BACKUP_AT);
+      const show = state.isAdmin && state.inApp && (backupDateSyncing || due);
+      banner.classList.toggle("hidden", !show);
+      banner.classList.toggle("flex", !!show);
+      document.getElementById("btn-backup-banner").classList.toggle("hidden", backupDateSyncing);
+      document.getElementById("backup-banner-text").textContent = backupDateSyncing ? "備份時間等待同步"
+        : days === null ? "還沒有備份過帳本" : `已經 ${days} 天沒備份了`;
     }
 
     async function downloadBackup() {
@@ -3454,12 +3464,14 @@
           if (!state.isAdmin) return;
           try {
             if (!cfgSnap.exists()) throw new Error("missing config");
-            await withOfflineTimeout(setDoc(doc(db, ...CONFIG_REF_PATH), { lastBackupAt: now }, { merge: true }));
-            LAST_BACKUP_AT = now;
-            renderBackupStatus();
-            showToast("已記錄備份時間", "success");
+            const write = setDoc(doc(db, ...CONFIG_REF_PATH), { lastBackupAt: now }, { merge: true });
+            if (await withOfflineTimeout(write) === "pending") {
+              if (state.isAdmin) showToast("備份時間等待同步", "info");
+              await write;
+            }
+            if (state.isAdmin) showToast("已記錄備份時間", "success");
           } catch {
-            showToast("未確認備份時間是否寫入，請稍後查看", "error");
+            if (state.isAdmin) showToast("備份時間未能記錄，請確認連線後再試", "error");
           }
         }, { okText: "已存好", okTone: "ok" });
       } catch (err) {
@@ -4675,14 +4687,19 @@
     // 啟動
     // =========================================================================
     // 監聽雲端設定（登入前也可讀，登入頁的經手人選單才會是最新的）
-    onSnapshot(doc(db, ...CONFIG_REF_PATH), (snap) => {
+    onSnapshot(doc(db, ...CONFIG_REF_PATH), { includeMetadataChanges: true }, (snap) => {
       configExistsInCloud = snap.exists();
+      const data = snap.data();
+      const backupAt = Number(data?.lastBackupAt) || 0;
+      const { hasPendingWrites, fromCache } = snap.metadata;
+      backupDateSyncing = hasPendingWrites && backupAt !== LAST_BACKUP_AT;
+      if (!hasPendingWrites) LAST_BACKUP_AT = fromCache ? Math.max(LAST_BACKUP_AT, backupAt) : backupAt;
       if (snap.exists()) {
-        const data = snap.data();
         applyConfig(data);
-        try { localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify(data)); } catch {}
+        // 備份時間只快取已確認的值，重新開啟也不會把待同步當成成功。
+        try { localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify({ ...data, lastBackupAt: LAST_BACKUP_AT })); } catch {}
       }
-      configLoadedFromCloud = !snap.metadata.fromCache;
+      configLoadedFromCloud = !fromCache;
       onConfigChanged();
       ensureConfigDoc();
     }, (err) => console.warn("讀取設定失敗，使用預設值:", err && err.code));

@@ -232,8 +232,27 @@ async def main():
         await p.click("#confirm-cancel-btn")
         check("取消下載不記錄備份", not (await mockdb(p))["settings"]["config"].get("lastBackupAt"))
         async with p.expect_download(): await p.click("#btn-backup-banner")
+        await p.evaluate("window.__delayBackupDate = true")
         await p.click("#confirm-ok-btn")
-        check("確認存好才記錄備份", (await mockdb(p))["settings"]["config"].get("lastBackupAt"))
+        await p.locator("#toast-container").get_by_text("備份時間等待同步", exact=True).wait_for(timeout=8000)
+        cached_date = "JSON.parse(localStorage.company_ledger_801d1_config).lastBackupAt"
+        check("備份日期等待雲端確認時保留提醒和原日期", await p.is_visible("#backup-banner") and
+              not await p.evaluate(cached_date) and "已記錄備份時間" not in await p.inner_text("#toast-container"))
+        await p.click(".nav-btn[data-tab=export]")
+        await p.fill("[data-cfg-budget=食材]", "2400")
+        await p.click("#cfg-save")
+        await p.evaluate("window.__settleBackupDate(true)")
+        await p.get_by_text("已記錄備份時間", exact=True).wait_for()
+        await p.wait_for_function(cached_date)
+        confirmed_date = await p.evaluate(cached_date)
+        bconfig = (await mockdb(p))["settings"]["config"]
+        check("同步後更新備份日期，儲存其他設定保留新日期", bconfig["lastBackupAt"] == confirmed_date and
+              bconfig["budgets"]["食材"] == 2400 and "今天" in await p.inner_text("#backup-last"))
+        async with p.expect_download(): await p.click("#btn-backup")
+        await p.click("#confirm-ok-btn")
+        await p.evaluate("window.__settleBackupDate(false)")
+        await p.get_by_text("備份時間未能記錄，請確認連線後再試", exact=True).wait_for()
+        check("備份時間同步失敗時保留上次確認日期", await p.evaluate(cached_date) == confirmed_date)
         for defect in ("缺少編號", "筆數不符", "重複編號", "缺少攤提清單"):
             broken = json.loads(json.dumps(bk))
             rows = broken["data"]["company_transactions"]
