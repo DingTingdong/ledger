@@ -164,12 +164,27 @@ async def main():
 
         # 常用項目＋再記一筆
         await p.click(".nav-btn[data-tab=add]")
-        await p.fill("#tx-amount", "240"); await p.fill("#tx-note", "雞蛋"); await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
+        await p.fill("#tx-amount", "240"); await p.fill("#tx-note", "雞蛋"); await p.check("#tx-unclaimed")
+        await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
         check("再記一筆留在記帳頁", await p.is_visible("#tx-amount") and await p.input_value("#tx-amount") == "")
+        check("再記一筆保留尚未請款勾選", await p.is_checked("#tx-unclaimed"))
         check("常用項目出現", await p.locator("[data-quick]").count() >= 1)
         await p.click("[data-quick]"); await p.wait_for_timeout(100)
         check("常用項目帶入（不帶金額）", await p.input_value("#tx-amount") == "" and await p.input_value("#tx-note") == "雞蛋"
               and await p.evaluate("document.activeElement.id") != "tx-amount")   # 使用者要求：不要自己跳鍵盤
+        await p.fill("#tx-amount", "241"); await p.fill("#tx-note", "下一筆雞蛋")
+        await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
+        rows = (await mockdb(p))["company_transactions"].values()
+        check("沿用勾選後下一筆也存為未請款", any(t["note"] == "下一筆雞蛋" and t.get("claimed") is False for t in rows))
+        await p.uncheck("#tx-unclaimed"); await p.fill("#tx-amount", "242")
+        await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
+        rows = (await mockdb(p))["company_transactions"].values()
+        check("取消勾選後再記一筆維持未勾選", not await p.is_checked("#tx-unclaimed") and
+              any(t["amount"] == 242 and t.get("claimed") is True for t in rows))
+        await p.check("#tx-unclaimed"); await p.fill("#tx-amount", "243")
+        await p.click("#btn-submit-tx"); await p.locator("#tab-overview").wait_for(state="visible")
+        await p.click(".nav-btn[data-tab=add]")
+        check("單次儲存後重新進入記帳頁時重設勾選", not await p.is_checked("#tx-unclaimed"))
 
         # 月報
         await p.click(".nav-btn[data-tab=export]"); await p.evaluate("window.print = () => { window.__printed = true }")

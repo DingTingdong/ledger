@@ -3854,7 +3854,7 @@
     // 新增收支
     document.getElementById("tx-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const again = e.submitter && e.submitter.id === "btn-submit-again";
+      const again = e.submitter?.id === "btn-submit-again";
       const amount = calcAmount(document.getElementById("tx-amount").value);
       const date = document.getElementById("tx-date").value;
       const note = document.getElementById("tx-note").value.trim();
@@ -3867,6 +3867,8 @@
 
       const submitBtn = document.getElementById("btn-submit-tx");
       const againBtn = document.getElementById("btn-submit-again");
+      const unclaimedInput = document.getElementById("tx-unclaimed");
+      const unclaimed = state.txType === "expense" && unclaimedInput.checked;
       submitBtn.disabled = true; againBtn.disabled = true;
 
       try {
@@ -3886,7 +3888,7 @@
           createdDeviceLabel: DEVICE.label,
           isAutoAmortization: false,
           // 支出：勾「尚未請款」才是未請款；沒勾代表已請款
-          ...(state.txType === "expense" ? (document.getElementById("tx-unclaimed").checked
+          ...(state.txType === "expense" ? (unclaimed
             ? { claimed: false }
             : { claimed: true, claimedBy: state.operatorName, claimedAt: Date.now() }) : {})
         }));
@@ -3895,14 +3897,14 @@
         document.getElementById("tx-amount").value = "";
         document.getElementById("tx-amount-result").textContent = "";
         document.getElementById("tx-note").value = "";
-        document.getElementById("tx-unclaimed").checked = false;
+        unclaimedInput.checked = again && unclaimed;
         const [y, m] = date.split("-").map(Number);
         state.currentYear = y;
         state.currentMonth = m;
         subscribeMonth();
 
         if (again) {
-          // 留在記一筆：收支類型、分類、日期都保留，直接輸入下一筆金額
+          // 留在記一筆：保留收支類型、分類、日期與尚未請款狀態
           showToast(savedMsg(__r, `已儲存 ${formatCurrency(amount)}，繼續記下一筆`), "success");
           renderQuick();
         } else {
