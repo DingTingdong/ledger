@@ -239,7 +239,7 @@ async def main():
         check("沒有 JS 錯誤（算式/複製）", not errs, errs)
         await ctx.close()
 
-        # 收據辨識只帶入日期、時間、總額，確認儲存才寫入
+        # 收據辨識帶入日期、總額和備註，確認儲存才寫入
         import base64
         ctx, p, errs = await new_page(b)
         await staff_login(p)
@@ -249,13 +249,17 @@ async def main():
                                                  body="export default () => ({ data: window.__receiptQr });"))
         await p.route("https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
                       lambda route: route.fulfill(content_type="application/javascript", body="""
-                          export default { createWorker: async () => ({
-                              recognize: async () => {
-                                  if (window.__receiptText === null) throw Error("OCR unavailable");
-                                  return { data: { text: window.__receiptText } };
-                              },
-                              terminate: async () => {}
-                          }) };
+                          export default { createWorker: async () => {
+                              window.__receiptWorkers = (window.__receiptWorkers || 0) + 1;
+                              return {
+                                  recognize: async () => {
+                                      if (window.__receiptText === null) throw Error("OCR unavailable");
+                                      return { data: { text: window.__receiptText } };
+                                  },
+                                  removeFile: async name => { window.__receiptFileRemoved = name; },
+                                  terminate: async () => {}
+                              };
+                          } };
                       """))
         png = await p.evaluate("document.createElement('canvas').toDataURL('image/png').split(',')[1]")
         file = {"name": "receipt.png", "mimeType": "image/png", "buffer": base64.b64decode(png)}
@@ -263,33 +267,37 @@ async def main():
         await p.check("#tx-unclaimed")
         await p.evaluate("window.__receiptText = '115年09-10月\\n民國115/10/8 10:25:38\\n小計 1000\\n稅額 234\\n總 計 NTS1,234'")
         await p.set_input_files("#receipt-file", file)
-        await p.get_by_text("請核對日期、時間和金額，再按儲存。", exact=True).wait_for()
-        check("收據帶入民國日期、時間和總額", await p.input_value("#tx-date") == "2026-10-08" and
-              await p.input_value("#receipt-time") == "10:25" and await p.input_value("#tx-amount") == "1234")
+        await p.get_by_text("請核對日期、金額和備註，再按儲存。", exact=True).wait_for()
+        check("收據帶入民國日期和總額", await p.input_value("#tx-date") == "2026-10-08" and
+              await p.input_value("#tx-amount") == "1234")
         check("收據辨識保留備註與請款狀態，等待確認", await p.input_value("#tx-note") == "自己選的備註" and
               await p.is_checked("#tx-unclaimed") and not (await mockdb(p)).get("company_transactions"))
         await p.evaluate("window.__receiptText = '2026/10/08 10:25\\n總計 1000\\n應付金額 2000'")
         await p.set_input_files("#receipt-file", file)
         await p.get_by_text("請核對。未辨識：金額。", exact=True).wait_for()
         check("收據有兩個總額時保留金額讓使用者確認", await p.input_value("#tx-amount") == "1234")
-        await p.fill("#receipt-time", "10:26")
         await p.click("#btn-submit-again")
         await p.wait_for_function("document.querySelector('#tx-amount').value === ''")
         tx = next(iter((await mockdb(p))["company_transactions"].values()))
-        check("收據核對後才存入時間，下一筆會清掉收據時間", tx["receiptTime"] == "10:26" and
-              tx["amount"] == 1234 and tx["date"] == "2026-10-08" and not await p.is_visible("#receipt-time") and not errs)
-        await p.evaluate("window.__receiptQr = 'AB1234567811512311234000010000000156E0000000012345678'")
-        await p.evaluate("text => window.__receiptText = text", "115年11-12月\n2026-12-31 17:21:10 格式25\n總計 9999")
+        check("收據核對後才存入備註，表單無收據時間欄", "receiptTime" not in tx and tx["note"] == "自己選的備註" and
+              tx["amount"] == 1234 and tx["date"] == "2026-10-08" and await p.locator("#receipt-time").count() == 0 and not errs)
+        qr_header = "AB1234567811512311234000010000000156E0000000012345678"
+        await p.evaluate("qr => window.__receiptQr = qr", qr_header + "X" * 24 + ":**********:2:2:1:雞蛋:1:88:牛奶:1:99")
+        await p.evaluate("text => window.__receiptText = text", "LOPIA\n電子發票證明聯\n115年11-12月\n2026-12-31 17:21:10 格式25\n總計 9999")
+        await p.evaluate("window.__receiptWorkers = 0; window.__receiptFileRemoved = ''")
         await p.set_input_files("#receipt-file", [file, {**file, "name": "second.png"}])
-        await p.get_by_text("請核對日期、時間和金額，再按儲存。", exact=True).wait_for()
-        check("發票先採 QR 日期及總額，從文字補時間", await p.input_value("#tx-date") == "2026-12-31" and
-              await p.input_value("#tx-amount") == "5486" and await p.input_value("#receipt-time") == "17:21")
+        await p.get_by_text("請核對日期、金額和備註，再按儲存。", exact=True).wait_for()
+        await p.wait_for_function("window.__receiptFileRemoved === '/input'")
+        check("發票先採 QR 日期及總額，備註帶入店名和品名", await p.input_value("#tx-date") == "2026-12-31" and
+              await p.input_value("#tx-amount") == "5486" and await p.input_value("#tx-note") == "LOPIA｜雞蛋、牛奶")
         check("多選照片後可逐張核對", await p.inner_text("#receipt-batch") == "第 1／2 張")
+        await p.evaluate("qr => window.__receiptQr = qr", qr_header.replace("1151231", "1151230").replace("0000156E", "00000094"))
         await p.evaluate("window.__receiptText = null")
         await p.click("#btn-submit-tx")
-        await p.get_by_text("請核對。未辨識：時間。", exact=True).wait_for()
-        check("儲存後接續下一張，文字失敗也保留 QR 資料", await p.inner_text("#receipt-batch") == "第 2／2 張" and
-              await p.input_value("#tx-amount") == "5486" and await p.input_value("#receipt-time") == "")
+        await p.wait_for_function("document.querySelector('#btn-skip-receipt').disabled === false")
+        check("儲存後接續不同日期的下一張，兩張共用辨識引擎", await p.inner_text("#receipt-batch") == "第 2／2 張" and
+              await p.input_value("#tx-amount") == "148" and await p.input_value("#tx-date") == "2026-12-30" and
+              await p.input_value("#tx-note") == "" and await p.evaluate("window.__receiptWorkers") == 1)
         await p.click("#btn-skip-receipt")
         check("略過清除本張草稿和照片批次", not await p.is_visible("#receipt-batch") and
               await p.input_value("#tx-amount") == "" and len((await mockdb(p))["company_transactions"]) == 2)

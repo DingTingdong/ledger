@@ -763,10 +763,6 @@
             </div>
 
             <datalist id="note-suggest"></datalist>
-            <div id="receipt-time-row" class="hidden">
-              <label for="receipt-time" class="block text-xs font-semibold text-[var(--muted)] mb-1.5">收據時間（選填）</label>
-              <input id="receipt-time" type="time" class="w-full min-h-[44px] px-3.5 text-base text-[var(--ink)] bg-[var(--paper)] border border-[var(--rule)] rounded-xl" />
-            </div>
 
             <div class="grid grid-cols-[1fr_auto] gap-2 mt-2">
               <button type="submit" id="btn-submit-tx" class="min-h-[48px] py-3 bg-[var(--ink)] hover:bg-[var(--ink-hover)] active:scale-[0.98] text-[var(--on-ink)] font-bold text-sm rounded-xl transition-craft flex items-center justify-center gap-2">
@@ -3890,12 +3886,30 @@
         ? date.toISOString().slice(0, 10) : "";
     }
 
+    function cleanReceiptLabel(text) {
+      const label = String(text || "").replace(/\s+/g, " ").trim();
+      if (!/[\p{L}]/u.test(label) || label.length < 2 || label.length > 48
+        || /[�:]|^\d{3,}|電子\s*發票|統一\s*發票|總計|小計|交易明細|銷售明細|歡迎光臨/i.test(label)) return "";
+      return /^(?:[A-Z] ){2,}[A-Z]$/.test(label) ? label.replaceAll(" ", "") : label;
+    }
+
     // 臺灣電子發票左側 QR。日期用民國年，含稅總額是八位十六進位數。
     function parseInvoiceQr(raw) {
       const fields = raw?.match(/^[A-Z]{2}\d{8}(\d{3})(\d{2})(\d{2})\d{4}[\da-f]{8}([\da-f]{8})\d{16}/i);
       if (!fields) return null;
       const date = receiptDate(fields[1], fields[2], fields[3]), amount = Number.parseInt(fields[4], 16);
-      return date && amount > 0 && amount < 1000000000 ? { date, amount: String(amount) } : null;
+      if (!date || !(amount > 0 && amount < 1000000000)) return null;
+      const items = [];
+      const detail = raw.slice(77).match(/^:?\*{10}:(\d+):\d+:[012]:(.*)/);
+      if (detail) {
+        const fields = detail[2].split(":");
+        for (let i = 0; i < Math.min(Number(detail[1]), 2); i++) {
+          if (!(Number(fields[i * 3 + 1]) > 0) || !/^\d+(?:\.\d+)?$/.test(fields[i * 3 + 2] || "")) break;
+          const label = cleanReceiptLabel(fields[i * 3]);
+          if (label) items.push(label);
+        }
+      }
+      return { date, amount: String(amount), items };
     }
 
     function parseReceipt(text) {
@@ -3904,19 +3918,15 @@
         const candidates = [...new Set(values)];
         return candidates.length === 1 ? candidates[0] : "";
       };
-      const dates = [], times = [], totals = [];
+      const dates = [], totals = [];
       // 「115年11-12月」是發票期別，不能當成交易日期。
       const calendar = /(?<!\d)(\d{2,4})\s*(?:([-/.])\s*(\d{1,2})\s*\2\s*(\d{1,2})(?![\d月])|年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日)/g;
-      const clock = /(?<!\d)([01]?\d|2[0-3])\s*:\s*([0-5]\d)(?:\s*:\s*[0-5]\d)?(?!\d)/g;
       const totalLabel = /(?:應付金額|實付金額|總金額|總\s*計|合\s*計|金額合計|\bgrand\s+total\b|\bamount\s+due\b|\btotal\b)\s*[:=]?\s*/i;
       const amountPattern = /^(?:NT\s*[$S]?|TWD\s*|\$\s*)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?\s*(?:元|圓|TWD)?$/i;
       lines.forEach((line, i) => {
         for (const [, y, , m1, d1, m2, d2] of line.matchAll(calendar)) {
           const date = receiptDate(y, m1 ?? m2, d1 ?? d2);
           if (date) dates.push(date);
-        }
-        if (!/\b(?:am|pm)\b/i.test(line)) {
-          for (const [, hour, minute] of line.matchAll(clock)) times.push(hour.padStart(2, "0") + ":" + minute);
         }
         if (/小\s*計|\bsub[\s-]?total\b|找\s*零|現金收訖/i.test(line)) return;
         const match = line.match(totalLabel);
@@ -3927,7 +3937,26 @@
         const amount = Number(parts[1].replaceAll(",", "") + (parts[2] ? "." + parts[2] : ""));
         if (amount > 0 && amount < 1000000000) totals.push(String(amount));
       });
-      return { date: unique(dates), time: unique(times), amount: unique(totals) };
+      // 發票標題上方通常是店名。印在「營業人」欄的名稱作為備用。
+      const heading = lines.findIndex(line => /電\s*子\s*發\s*票|統\s*一\s*發\s*票|證\s*明\s*聯/i.test(line));
+      let merchant = heading > 0 && heading <= 5 ? cleanReceiptLabel(lines[heading - 1]) : "";
+      if (!merchant) {
+        const label = /^(?:營\s*業\s*人|店名|商店名稱)\s*[:=]?\s*/;
+        const row = lines.findIndex(line => label.test(line));
+        if (row >= 0) merchant = cleanReceiptLabel(lines[row].replace(label, "") || lines[row + 1]);
+      }
+      const itemHeading = lines.findIndex(line => /品\s*名.*(?:數量|單價|金額)|^銷\s*售\s*明\s*細$/.test(line));
+      const items = [];
+      if (itemHeading >= 0) {
+        for (const line of lines.slice(itemHeading + 1, itemHeading + 13)) {
+          if (/^(?:小\s*計|總\s*計|合\s*計|稅額|付款)/.test(line)) break;
+          const row = line.match(/^(.+?)\s+\d+(?:\.\d+)?(?:\s*[x×]\s*|\s+)(?:NT\$?|\$)?[\d,.]+(?:\s+[\d,.]+)?$/i);
+          const item = row && cleanReceiptLabel(row[1]);
+          if (item && !items.includes(item)) items.push(item);
+          if (items.length >= 2) break;
+        }
+      }
+      return { date: unique(dates), amount: unique(totals), merchant, items };
     }
 
     const receiptFile = document.getElementById("receipt-file");
@@ -3936,8 +3965,6 @@
     const receiptSkip = document.getElementById("btn-skip-receipt");
     const receiptBatch = document.getElementById("receipt-batch");
     const receiptStatus = document.getElementById("receipt-status");
-    const receiptTime = document.getElementById("receipt-time");
-    const receiptTimeRow = document.getElementById("receipt-time-row");
     const receiptCamera = document.getElementById("receipt-camera");
     const receiptVideo = document.getElementById("receipt-preview");
     const receiptShutter = document.getElementById("receipt-shutter");
@@ -3961,26 +3988,28 @@
       if (receiptCamera.open) receiptCamera.close();
     }
 
-    function cancelReceiptRead() {
-      receiptReadId++;
-      receiptBusy = false;
+    function releaseReceiptWorker() {
       if (receiptWorker) {
         receiptWorker.terminate().catch(() => {});
         receiptWorker = null;
       }
     }
 
+    function cancelReceiptRead(keepWorker = false) {
+      receiptReadId++;
+      if (!keepWorker || receiptBusy) releaseReceiptWorker();
+      receiptBusy = false;
+    }
+
     function resetReceiptCapture(keepQueue = false) {
       closeReceiptCamera();
-      cancelReceiptRead();
+      cancelReceiptRead(keepQueue);
       if (!keepQueue) {
         receiptQueue = [];
         receiptTotal = 0;
       }
       receiptStatus.textContent = "";
       receiptStatus.classList.add("hidden");
-      receiptTime.value = "";
-      receiptTimeRow.classList.add("hidden");
       renderReceiptControls();
     }
 
@@ -4010,10 +4039,14 @@
     }
 
     async function recognizeInvoiceQr(image) {
+      const decode = (raw, top) => {
+        const invoice = parseInvoiceQr(raw);
+        return invoice && { ...invoice, top };
+      };
       if ("BarcodeDetector" in window) {
         try {
           const detector = new BarcodeDetector({ formats: ["qr_code"] });
-          const decoded = (await detector.detect(image)).map(code => parseInvoiceQr(code.rawValue)).filter(Boolean);
+          const decoded = (await detector.detect(image)).map(code => decode(code.rawValue, code.boundingBox.y)).filter(Boolean);
           if (decoded.length) return decoded.every(row => row.date === decoded[0].date && row.amount === decoded[0].amount) ? decoded[0] : null;
         } catch { /* 由下方瀏覽器解碼器接手 */ }
       }
@@ -4022,12 +4055,13 @@
         const ctx = image.getContext("2d", { willReadFrequently: true });
         const scan = width => jsQR(ctx.getImageData(0, 0, width, image.height).data, width, image.height);
         const first = scan(image.width);
-        const valid = parseInvoiceQr(first?.data);
+        const getInvoice = code => decode(code?.data, Math.min(code?.location?.topLeftCorner?.y, code?.location?.topRightCorner?.y));
+        const valid = getInvoice(first);
         if (valid) return valid;
         // 左右各一個 QR 時，先辨到右側商品明細就再掃正左方。
         const boundary = first?.location ? Math.floor(Math.min(first.location.topLeftCorner.x, first.location.bottomLeftCorner.x)) : 0;
         const retryWidth = boundary > image.width * 0.25 ? boundary : Math.round(image.width * 0.65);
-        return parseInvoiceQr(scan(Math.max(1, retryWidth))?.data);
+        return getInvoice(scan(Math.max(1, retryWidth)));
       } catch { return null; }
     }
 
@@ -4042,7 +4076,8 @@
       const reader = state.operatorName;
       const dateInput = document.getElementById("tx-date");
       const amountInput = document.getElementById("tx-amount");
-      const previous = { date: dateInput.value, amount: amountInput.value, time: receiptTime.value };
+      const noteInput = document.getElementById("tx-note");
+      const previous = { date: dateInput.value, amount: amountInput.value };
       const current = () => id === receiptReadId && state.inApp && state.operatorName === reader;
       const fill = result => {
         if (result.date && dateInput.value === previous.date) {
@@ -4053,18 +4088,20 @@
           amountInput.value = result.amount;
           amountInput.dispatchEvent(new Event("input", { bubbles: true }));
         }
-        if (receiptTime.value === previous.time) receiptTime.value = result.time || "";
-        receiptTimeRow.classList.remove("hidden");
       };
       const report = result => {
-        const missing = [!result.date && "日期", !result.time && "時間", !result.amount && "金額"].filter(Boolean);
+        if (!noteInput.value.trim()) {
+          const names = [...new Set(result.items || [])].join("、");
+          noteInput.value = [result.merchant, names].filter(Boolean).join("｜").slice(0, 200);
+        }
+        const missing = [!result.date && "日期", !result.amount && "金額"].filter(Boolean);
         receiptStatus.textContent = missing.length ? "請核對。未辨識：" + missing.join("、") + "。"
-          : "請核對日期、時間和金額，再按儲存。";
+          : "請核對日期、金額和備註，再按儲存。";
       };
       receiptBusy = true;
       renderReceiptControls();
       receiptStatus.textContent = "辨識收據中…";
-      let image, qr, worker;
+      let image, crop, qr, worker;
       try {
         image = await receiptImage(file);
         if (!current()) return;
@@ -4072,21 +4109,38 @@
         if (!current()) return;
         if (qr) {
           fill(qr);
-          receiptStatus.textContent = "已讀到發票日期和金額，正在辨識時間…";
+          if (noteInput.value.trim()) { report(qr); return; }
+          receiptStatus.textContent = "已讀到發票日期和金額，正在辨識店名或品名…";
         }
-        const { default: Tesseract } = await import("https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js");
+        worker = receiptWorker;
+        if (!worker) {
+          const { default: Tesseract } = await import("https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js");
+          if (!current()) return;
+          worker = await Tesseract.createWorker(["chi_tra", "eng"], 1, {
+            workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js",
+            corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0",
+            langPath: "https://tessdata.projectnaptha.com/4.0.0_best"
+          });
+          if (!current()) {
+            await worker.terminate().catch(() => {});
+            return;
+          }
+          receiptWorker = worker;
+        }
+        // QR 已有品名時，只掃 QR 上方尋找店名，省去辨識底部明細。
+        const top = Math.floor(qr?.top);
+        if (qr?.items.length && top > image.height * 0.18 && top < image.height * 0.9) {
+          crop = document.createElement("canvas");
+          crop.width = image.width;
+          crop.height = top;
+          crop.getContext("2d").drawImage(image, 0, 0);
+        }
+        let parsed = parseReceipt((await worker.recognize(crop || image, crop ? { tessedit_pageseg_mode: "6" } : {})).data.text);
+        if (crop && !parsed.merchant && current()) {
+          parsed = parseReceipt((await worker.recognize(image)).data.text);
+        }
         if (!current()) return;
-        worker = await Tesseract.createWorker(["chi_tra", "eng"], 1, {
-          workerPath: "https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/worker.min.js",
-          corePath: "https://cdn.jsdelivr.net/npm/tesseract.js-core@6.0.0",
-          langPath: "https://tessdata.projectnaptha.com/4.0.0_best"
-        });
-        if (!current()) return;
-        receiptWorker = worker;
-        const { data } = await worker.recognize(image);
-        if (!current()) return;
-        const parsed = parseReceipt(data.text);
-        const result = qr ? { ...qr, time: !parsed.date || parsed.date === qr.date ? parsed.time : "" } : parsed;
+        const result = qr ? { ...qr, merchant: parsed.merchant, items: [...qr.items, ...parsed.items].slice(0, 2) } : parsed;
         fill(result);
         report(result);
       } catch (err) {
@@ -4094,11 +4148,16 @@
           if (qr) report(qr);
           else receiptStatus.textContent = "這張辨識不到資料，可以手動填寫或再試一次。";
           console.warn("收據辨識失敗", err?.name);
+          releaseReceiptWorker();
         }
       } finally {
+        if (crop) crop.width = crop.height = 0;
         if (image) image.width = image.height = 0;
-        if (receiptWorker === worker) receiptWorker = null;
-        if (worker) await worker.terminate().catch(() => {});
+        if (worker && receiptWorker === worker && current()) {
+          // Tesseract 使用工作執行緒中的暫存檔，下一張只沿用已載入的辨識資料。
+          if (worker.removeFile) await worker.removeFile("/input").catch(() => {});
+          if (current() && !receiptQueue.length) releaseReceiptWorker();
+        }
         if (id === receiptReadId) {
           receiptBusy = false;
           renderReceiptControls();
@@ -4179,7 +4238,6 @@
       const amount = calcAmount(document.getElementById("tx-amount").value);
       const date = document.getElementById("tx-date").value;
       const note = document.getElementById("tx-note").value.trim();
-      const timeOnReceipt = receiptTime.value;
 
       if (isNaN(amount)) { showToast("金額看不懂，請只輸入數字或 + － × ÷", "error"); return; }
       if (!amount || amount <= 0) { showToast("請輸入大於 0 的金額", "error"); return; }
@@ -4192,7 +4250,7 @@
       const unclaimedInput = document.getElementById("tx-unclaimed");
       const unclaimed = state.txType === "expense" && unclaimedInput.checked;
       if (receiptBusy) receiptStatus.classList.add("hidden");
-      cancelReceiptRead();
+      cancelReceiptRead(receiptQueue.length > 0);
       receiptSaving = true;
       renderReceiptControls();
       submitBtn.disabled = true; againBtn.disabled = true;
@@ -4205,7 +4263,6 @@
           amount,
           category: state.selectedCategory,
           note,
-          ...(timeOnReceipt ? { receiptTime: timeOnReceipt } : {}),
           date,
           month: date.slice(0, 7),
           createdBy: state.isAdmin ? state.entryOwner : state.operatorName,
