@@ -164,9 +164,23 @@ async def main():
 
         # 常用項目＋再記一筆
         await p.click(".nav-btn[data-tab=add]")
+        today = await p.input_value("#tx-date")
+        await p.fill("#tx-date", "2026-12-31")
+        await p.click("#btn-date-next")
+        check("下一天依照目前選的日期跨年", await p.input_value("#tx-date") == "2027-01-01")
+        await p.click("#btn-date-next")
+        check("再按下一天會接著往後一天", await p.input_value("#tx-date") == "2027-01-02")
+        await p.fill("#tx-date", "2028-02-28")
+        await p.click("#btn-date-next")
+        check("下一天會保留閏年的 2 月 29 日", await p.input_value("#tx-date") == "2028-02-29")
+        await p.click("#btn-date-today")
+        check("今天跳回裝置日期", await p.input_value("#tx-date") == today)
+        selected_date = today[:8] + "02"
+        await p.fill("#tx-date", selected_date)
         await p.fill("#tx-amount", "240"); await p.fill("#tx-note", "雞蛋"); await p.check("#tx-unclaimed")
         await p.click("#btn-submit-again"); await p.wait_for_timeout(400)
         check("再記一筆留在記帳頁", await p.is_visible("#tx-amount") and await p.input_value("#tx-amount") == "")
+        check("儲存再記一筆保留選好的日期", await p.input_value("#tx-date") == selected_date)
         check("再記一筆保留尚未請款勾選", await p.is_checked("#tx-unclaimed"))
         check("常用項目出現", await p.locator("[data-quick]").count() >= 1)
         await p.click("[data-quick]"); await p.wait_for_timeout(100)
