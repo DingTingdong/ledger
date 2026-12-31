@@ -56,21 +56,22 @@ export async function updateDoc(r,p){const d=load();const o=d[r.col][r.id];for(c
 export async function deleteDoc(r){const d=load();delete d[r.col][r.id];save(d);notify();}
 export function writeBatch(){const ops=[];return {delete(r){ops.push(r);},async commit(){const d=load();ops.forEach(r=>{delete (d[r.col]||{})[r.id];});save(d);notify();}};}
 export async function runTransaction(db, fn) {
-  let pending = null;
+  const pending = [];
   const transaction = {
     get: async ref => ({ id: ref.id, ...await getDoc(ref) }),
-    set: (ref, data) => { pending = { ref, data }; },
-    update: (ref, data) => { pending = { ref, data, update: true }; }
+    set: (ref, data) => { pending.push({ ref, data }); },
+    update: (ref, data) => { pending.push({ ref, data, update: true }); }
   };
   const result = await fn(transaction);
-  if (pending) {
-    const { ref, data, update } = pending;
+  if (pending.length) {
     const dbData = load();
-    const documents = dbData[ref.col] ??= {};
-    const existing = documents[ref.id];
-    if (update && !existing) throw { code: "not-found" };
-    if (!update && existing) return false;
-    documents[ref.id] = update ? { ...existing, ...data } : data;
+    for (const { ref, data, update } of pending) {
+      const documents = dbData[ref.col] ??= {};
+      const existing = documents[ref.id];
+      if (update && !existing) throw { code: "not-found" };
+      if (!update && existing) return false;
+      documents[ref.id] = update ? { ...existing, ...data } : data;
+    }
     save(dbData);
     notify();
   }

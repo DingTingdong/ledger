@@ -98,6 +98,7 @@
       p, li, label, dd { text-wrap: pretty; }
       h1, h2, h3, button, p.text-xs, p.text-sm { text-wrap: balance; }
       #category-hint { text-wrap: wrap; }
+      #person-filter-actions { scroll-margin-top: 6rem; }
 
     /* ---------- 列印月報 ---------- */
     #print-report { display: none; }
@@ -555,9 +556,12 @@
           <p id="search-all-summary" class="hidden text-xs text-[var(--muted)] px-1"></p>
 
           <div>
-            <button id="person-filter-chip" type="button" class="hidden mb-2 min-h-[40px] items-center gap-1.5 px-3 rounded-lg bg-[#A8281E] text-white text-xs font-semibold">
-              只看 <span id="person-filter-name"></span> 還沒請款的帳<span aria-hidden="true" class="ml-1 opacity-80">✕</span><span class="sr-only">，點此取消</span>
-            </button>
+            <div id="person-filter-actions" class="flex flex-wrap items-center gap-2">
+              <button id="person-filter-chip" type="button" class="hidden mb-2 min-h-[40px] items-center gap-1.5 px-3 rounded-lg bg-[#A8281E] text-white text-xs font-semibold">
+                只看 <span id="person-filter-name"></span> 還沒請款的帳<span aria-hidden="true" class="ml-1 opacity-80">✕</span><span class="sr-only">，點此取消</span>
+              </button>
+              <button id="btn-claim-all" type="button" class="hidden mb-2 min-h-[44px] px-3 rounded-lg border border-[var(--ok-line)] bg-[var(--ok-bg)] text-[var(--income)] hover:bg-[var(--tint-hover)] text-xs font-semibold disabled:opacity-60 transition-craft">全部結清</button>
+            </div>
             <div id="filter-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               <button type="button" data-filter="all" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-bold bg-[var(--ink)] text-[var(--on-ink)] border border-[var(--ink)] transition-craft shrink-0">全部</button>
               <button type="button" data-filter="income" class="filter-btn min-h-[44px] px-3.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--surface)] text-[var(--muted)] border border-[var(--rule)] hover:text-[var(--ink)] transition-craft shrink-0">收入</button>
@@ -1225,6 +1229,7 @@
       activeTab: "overview",
       filterType: "all",
       personFilter: "",
+      settlingClaims: false,
       searchAll: false,       // 搜尋範圍：全部月份
       allDocs: null,          // 全部月份的帳（只在「搜尋全部月份」時載入）
       unsubAll: null,       // 只看某位經手人（從未請款統計點進來）
@@ -2106,6 +2111,10 @@
       }).join("");
       document.getElementById("unclaimed-count").textContent = unclaimed.length;
       document.getElementById("unclaimed-amt").textContent = formatCurrency(unclaimed.reduce((a, t) => a + (Number(t.amount) || 0), 0));
+      const claimAll = document.getElementById("btn-claim-all");
+      claimAll.classList.toggle("hidden", !canSettlePersonClaims() || !unclaimed.some(t => t.createdBy === state.personFilter));
+      claimAll.disabled = state.settlingClaims;
+      claimAll.textContent = state.settlingClaims ? "結清中…" : "全部結清";
 
       renderLockUI();
       renderBudget(monthAllTxs);
@@ -2304,6 +2313,52 @@
     }
     function isUnclaimed(tx) {
       return isClaimable(tx) && tx.claimed !== true;
+    }
+    function claimFields(by, at = Date.now()) {
+      return { claimed: true, claimedBy: by, claimedAt: at, claimedDevice: DEVICE.id };
+    }
+    function canSettlePersonClaims() {
+      return state.isAdmin && state.txLoaded && state.filterType === "unclaimed"
+        && !!state.personFilter && !state.searchQuery.trim();
+    }
+    async function settlePersonClaims(person, monthKey, entries) {
+      if (!state.isAdmin || state.settlingClaims) return;
+      state.settlingClaims = true;
+      renderOverview();
+      let settled = 0;
+      let remainingHint = "帳目有變動，請確認目前的未請款清單。";
+      const fields = claimFields(ADMIN_NAME);
+      const batchSize = 400; // 保留 Firestore 單次交易的寫入額度
+      try {
+        for (let offset = 0; offset < entries.length; offset += batchSize) {
+          const batch = entries.slice(offset, offset + batchSize);
+          const refs = batch.map(t => doc(db, TX_COL, t.id));
+          const saved = await runTransaction(db, async transaction => {
+            const docs = await Promise.all(refs.map(ref => transaction.get(ref)));
+            const changed = docs.some((snap, i) => {
+              const current = snap.data();
+              return !isUnclaimed(current) || current.deleted || current.voided
+                || current.createdBy !== person || txMonthKey(current) !== monthKey
+                || Number(current.amount) !== Number(batch[i].amount);
+            });
+            if (changed) return false;
+            refs.forEach(ref => transaction.update(ref, fields));
+            return true;
+          });
+          if (!saved) break;
+          settled += batch.length;
+        }
+      } catch (err) {
+        console.error(err);
+        remainingHint = err?.code === "unavailable"
+          ? "結清需要連線，請連線後再試。" : `結清未完成${permissionHint(err)}`;
+      } finally {
+        state.settlingClaims = false;
+        if (state.inApp) renderOverview();
+      }
+      if (!state.isAdmin) return;
+      if (settled === entries.length) showToast(`已結清 ${person} 的 ${settled} 筆請款`, "success");
+      else showToast(`${settled ? `已結清 ${settled} 筆。` : ""}${remainingHint}`, "error");
     }
     function claimChip(tx) {
       if (!isClaimable(tx)) return "";
@@ -3732,9 +3787,20 @@
       // 再點一次同一個人＝取消
       if (state.filterType === "unclaimed" && state.personFilter === who) { setFilter("all"); return; }
       setFilter("unclaimed", who);
-      document.getElementById("person-filter-chip").scrollIntoView({ behavior: "smooth", block: "start" });
+      document.getElementById("person-filter-actions").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     document.getElementById("person-filter-chip").addEventListener("click", () => setFilter("all"));
+    document.getElementById("btn-claim-all").addEventListener("click", () => {
+      if (!canSettlePersonClaims() || state.settlingClaims) return;
+      const person = state.personFilter;
+      const monthKey = getMonthKey(state.currentYear, state.currentMonth);
+      const entries = state.transactions.filter(t => t.createdBy === person && txMonthKey(t) === monthKey && isUnclaimed(t));
+      if (!entries.length) return;
+      const total = entries.reduce((sum, t) => sum + Number(t.amount), 0);
+      showConfirm("確認轉帳完成？",
+        `${ymText(monthKey)}・${person}\n共 ${entries.length} 筆，合計 ${formatCurrency(total)}。\n確認後會全部標為已請款，不能改回。`,
+        () => settlePersonClaims(person, monthKey, entries), { okText: "全部結清", okTone: "ok" });
+    });
 
     document.getElementById("search-input").addEventListener("input", (e) => {
       state.searchQuery = e.target.value;
@@ -4031,10 +4097,7 @@
           `「${tx.note || tx.category}」${formatCurrency(tx.amount)}\n標記後不能改回未請款。`,
           async () => {
             try {
-              const __r = await withOfflineTimeout(updateDoc(doc(db, TX_COL, tx.id), {
-                claimed: true, claimedBy: state.operatorName, claimedAt: Date.now(),
-                claimedDevice: DEVICE.id
-              }));
+              const __r = await withOfflineTimeout(updateDoc(doc(db, TX_COL, tx.id), claimFields(state.operatorName)));
               showToast(savedMsg(__r, "已標記為已請款"), "success");
             } catch (err) {
               console.error(err);

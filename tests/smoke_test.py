@@ -220,6 +220,65 @@ async def main():
             check(f"奶蛙：{want}", f"tier-{want}" in (await p.get_attribute("#mascot-wrap", "class")))
             await ctx.close()
 
+        # 管理員批次請款：只結清選定經手人的當月帳，金額有變動時整批停下
+        from datetime import date, timedelta
+        prior_month = (date.fromisoformat(M + "-01") - timedelta(days=1)).strftime("%Y-%m")
+        base = {**_tx(1, "expense", 300), "createdBy": "主任", "claimed": False}
+        claim_rows = {
+            "tx_bulk1": {"amount": 1638, "note": "消毒水"},
+            "tx_bulk2": {"amount": 2000, "note": "獎金"},
+            "tx_other": {"createdBy": "人資"},
+            "tx_prior": {"month": prior_month, "date": prior_month + "-03"},
+            "tx_paid": {"claimed": True, "claimedAt": 1},
+            "tx_deleted": {"deleted": True},
+            "tx_auto": {"isAutoAmortization": True},
+            "tx_income": {"type": "income"},
+        }
+        claim_seed = {
+            "company_transactions": {key: {**base, **changes, "id": key} for key, changes in claim_rows.items()},
+            "settings": {"locks": {"months": [M], "log": []}},
+        }
+        ctx, p, errs = await new_page(b, claim_seed)
+        await admin_login(p)
+        check("未選經手人時沒有全部結清按鈕", not await p.is_visible("#btn-claim-all"))
+        await p.click("[data-unclaimed-person=主任]")
+        await p.fill("#search-input", "消毒水")
+        check("搜尋時不顯示全部結清", not await p.is_visible("#btn-claim-all"))
+        await p.fill("#search-input", "")
+        await p.click("#btn-claim-all")
+        message = await p.inner_text("#confirm-message")
+        check("全部結清確認列出經手人、筆數和金額", "主任" in message and "2 筆" in message and "$3,638" in message, message)
+        await p.click("#confirm-cancel-btn")
+        check("取消全部結清不寫入", (await mockdb(p))["company_transactions"] == claim_seed["company_transactions"])
+
+        await p.click("#btn-claim-all")
+        await p.evaluate("""() => { const db = JSON.parse(localStorage.__mockdb); db.company_transactions.tx_bulk2.amount = 2100; localStorage.__mockdb = JSON.stringify(db); }""")
+        await p.click("#confirm-ok-btn")
+        await p.get_by_text("帳目有變動，請確認目前的未請款清單。", exact=True).wait_for()
+        current = (await mockdb(p))["company_transactions"]
+        check("有一筆金額變動時整批不標記", not current["tx_bulk1"]["claimed"] and not current["tx_bulk2"]["claimed"])
+
+        await p.reload()
+        await admin_login(p)
+        await p.click("[data-unclaimed-person=主任]")
+        await p.click("#btn-claim-all")
+        await p.click("#confirm-ok-btn")
+        await p.get_by_text("已結清 主任 的 2 筆請款", exact=True).wait_for()
+        updated = (await mockdb(p))["company_transactions"]
+        first, second = updated["tx_bulk1"], updated["tx_bulk2"]
+        check("鎖定月份也能結清當月指定經手人的帳", first["claimed"] is True and second["claimed"] is True and
+              first["claimedBy"] == second["claimedBy"] == "管理員" and first["claimedAt"] == second["claimedAt"] > 0)
+        check("批次結清保留別人、別月及不符合的帳", all(
+            updated[key] == claim_seed["company_transactions"][key] for key in claim_rows if key not in ("tx_bulk1", "tx_bulk2")))
+        await p.locator("#btn-claim-all").wait_for(state="hidden")
+        check("沒有 JS 錯誤（全部結清）", not errs, errs)
+        await ctx.close()
+        ctx, p, errs = await new_page(b, claim_seed)
+        await staff_login(p)
+        await p.click("[data-unclaimed-person=主任]")
+        check("一般成員沒有全部結清按鈕", not await p.is_visible("#btn-claim-all"))
+        await ctx.close()
+
         # 完整備份＋還原：只補回不見的，不改現有的
         bdb = {"company_transactions": {f"tx_b{i}": {**_tx(i, "expense", 100), "id": f"tx_b{i}", "claimedBy": "人資", "createdBy": "人資"} for i in range(3)}}
         ctx, p, errs = await new_page(b, bdb, "window.__preset='google'; window.__isAdmin=true;")
