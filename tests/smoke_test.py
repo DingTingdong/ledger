@@ -244,10 +244,16 @@ async def main():
         ctx, p, errs = await new_page(b)
         await staff_login(p)
         await p.click(".nav-btn[data-tab=add]")
+        await p.route("https://cdn.jsdelivr.net/npm/jsqr@1.4.0/+esm",
+                      lambda route: route.fulfill(content_type="application/javascript",
+                                                 body="export default () => ({ data: window.__receiptQr });"))
         await p.route("https://cdn.jsdelivr.net/npm/tesseract.js@6.0.1/dist/tesseract.esm.min.js",
                       lambda route: route.fulfill(content_type="application/javascript", body="""
                           export default { createWorker: async () => ({
-                              recognize: async () => ({ data: { text: window.__receiptText } }),
+                              recognize: async () => {
+                                  if (window.__receiptText === null) throw Error("OCR unavailable");
+                                  return { data: { text: window.__receiptText } };
+                              },
                               terminate: async () => {}
                           }) };
                       """))
@@ -255,7 +261,7 @@ async def main():
         file = {"name": "receipt.png", "mimeType": "image/png", "buffer": base64.b64decode(png)}
         await p.fill("#tx-note", "自己選的備註")
         await p.check("#tx-unclaimed")
-        await p.evaluate("window.__receiptText = '民國115/10/8 10:25:38\\n小計 1000\\n稅額 234\\n總 計 NTS1,234'")
+        await p.evaluate("window.__receiptText = '115年09-10月\\n民國115/10/8 10:25:38\\n小計 1000\\n稅額 234\\n總 計 NTS1,234'")
         await p.set_input_files("#receipt-file", file)
         await p.get_by_text("請核對日期、時間和金額，再按儲存。", exact=True).wait_for()
         check("收據帶入民國日期、時間和總額", await p.input_value("#tx-date") == "2026-10-08" and
@@ -272,6 +278,21 @@ async def main():
         tx = next(iter((await mockdb(p))["company_transactions"].values()))
         check("收據核對後才存入時間，下一筆會清掉收據時間", tx["receiptTime"] == "10:26" and
               tx["amount"] == 1234 and tx["date"] == "2026-10-08" and not await p.is_visible("#receipt-time") and not errs)
+        await p.evaluate("window.__receiptQr = 'AB1234567811512311234000010000000156E0000000012345678'")
+        await p.evaluate("text => window.__receiptText = text", "115年11-12月\n2026-12-31 17:21:10 格式25\n總計 9999")
+        await p.set_input_files("#receipt-file", [file, {**file, "name": "second.png"}])
+        await p.get_by_text("請核對日期、時間和金額，再按儲存。", exact=True).wait_for()
+        check("發票先採 QR 日期及總額，從文字補時間", await p.input_value("#tx-date") == "2026-12-31" and
+              await p.input_value("#tx-amount") == "5486" and await p.input_value("#receipt-time") == "17:21")
+        check("多選照片後可逐張核對", await p.inner_text("#receipt-batch") == "第 1／2 張")
+        await p.evaluate("window.__receiptText = null")
+        await p.click("#btn-submit-tx")
+        await p.get_by_text("請核對。未辨識：時間。", exact=True).wait_for()
+        check("儲存後接續下一張，文字失敗也保留 QR 資料", await p.inner_text("#receipt-batch") == "第 2／2 張" and
+              await p.input_value("#tx-amount") == "5486" and await p.input_value("#receipt-time") == "")
+        await p.click("#btn-skip-receipt")
+        check("略過清除本張草稿和照片批次", not await p.is_visible("#receipt-batch") and
+              await p.input_value("#tx-amount") == "" and len((await mockdb(p))["company_transactions"]) == 2)
         await ctx.close()
 
         # 奶蛙心情：虧超過破產線＝破產、賺超過大賺線＝大賺、沒帳＝還沒記帳
