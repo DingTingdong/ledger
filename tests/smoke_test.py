@@ -272,15 +272,20 @@ async def main():
               await p.input_value("#tx-amount") == "1234")
         check("收據辨識保留備註與請款狀態，等待確認", await p.input_value("#tx-note") == "自己選的備註" and
               await p.is_checked("#tx-unclaimed") and not (await mockdb(p)).get("company_transactions"))
+        await p.click(".nav-btn[data-tab=add]")
+        check("重按記一筆不會改掉已辨識的日期", await p.input_value("#tx-date") == "2026-10-08")
         await p.evaluate("window.__receiptText = '2026/10/08 10:25\\n總計 1000\\n應付金額 2000'")
         await p.set_input_files("#receipt-file", file)
         await p.get_by_text("請核對。未辨識：金額。", exact=True).wait_for()
-        check("收據有兩個總額時保留金額讓使用者確認", await p.input_value("#tx-amount") == "1234")
+        check("新收據的金額不確定時清除上一張自動填入的金額", await p.input_value("#tx-amount") == "" and
+              await p.input_value("#tx-note") == "自己選的備註")
+        await p.fill("#tx-amount", "1234")
         await p.click("#btn-submit-again")
         await p.wait_for_function("document.querySelector('#tx-amount').value === ''")
         tx = next(iter((await mockdb(p))["company_transactions"].values()))
         check("收據核對後才存入備註，表單無收據時間欄", "receiptTime" not in tx and tx["note"] == "自己選的備註" and
               tx["amount"] == 1234 and tx["date"] == "2026-10-08" and await p.locator("#receipt-time").count() == 0 and not errs)
+        check("收據儲存再記一筆沿用已確認日期", await p.input_value("#tx-date") == "2026-10-08")
         qr_header = "AB1234567811512311234000010000000156E0000000012345678"
         await p.evaluate("qr => window.__receiptQr = qr", qr_header + "X" * 24 + ":**********:2:2:1:雞蛋:1:88:牛奶:1:99")
         await p.evaluate("text => window.__receiptText = text", "LOPIA\n電子發票證明聯\n115年11-12月\n2026-12-31 17:21:10 格式25\n總計 9999")

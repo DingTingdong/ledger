@@ -2057,7 +2057,8 @@
     // 視圖渲染
     // =========================================================================
     function switchTab(tabName) {
-      if (state.activeTab === "add" && tabName !== "add") resetReceiptCapture();
+      const previousTab = state.activeTab;
+      if (previousTab === "add" && tabName !== "add") resetReceiptCapture();
       state.activeTab = tabName;
       document.getElementById("tab-year").classList.toggle("hidden", tabName !== "year");
       ["overview", "add", "amortization", "export"].forEach(t => {
@@ -2074,7 +2075,7 @@
       });
 
       if (tabName === "overview") renderOverview();
-      if (tabName === "add") {
+      if (tabName === "add" && previousTab !== "add") {
         quickEditing = false; renderQuick();
         state.entryOwner = ADMIN_DEFAULT_OWNER;   // 每次打開都回到預設（目前是總務）
         renderOwnerPills();
@@ -3972,6 +3973,27 @@
     let receiptReadId = 0, receiptCameraId = 0;
     let receiptBusy = false, receiptSaving = false, receiptWorker = null;
     let receiptQueue = [], receiptTotal = 0;
+    const receiptAmountInput = document.getElementById("tx-amount");
+    const receiptNoteInput = document.getElementById("tx-note");
+    const receiptAutofill = new Map();
+
+    [txDateInput, receiptAmountInput, receiptNoteInput].forEach(input =>
+      input.addEventListener("input", () => receiptAutofill.delete(input)));
+
+    function setReceiptField(input, value) {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      receiptAutofill.set(input, value);
+    }
+
+    function clearReceiptFields() {
+      for (const [input, value] of receiptAutofill) {
+        if (input.value !== value) continue;
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      receiptAutofill.clear();
+    }
 
     function renderReceiptControls() {
       receiptButton.disabled = receiptGallery.disabled = receiptBusy || receiptSaving || receiptTotal > 1;
@@ -4004,6 +4026,7 @@
     function resetReceiptCapture(keepQueue = false) {
       closeReceiptCamera();
       cancelReceiptRead(keepQueue);
+      clearReceiptFields();
       if (!keepQueue) {
         receiptQueue = [];
         receiptTotal = 0;
@@ -4074,25 +4097,21 @@
       }
       const id = ++receiptReadId;
       const reader = state.operatorName;
-      const dateInput = document.getElementById("tx-date");
-      const amountInput = document.getElementById("tx-amount");
-      const noteInput = document.getElementById("tx-note");
-      const previous = { date: dateInput.value, amount: amountInput.value };
+      const previous = { date: txDateInput.value, amount: receiptAmountInput.value };
       const current = () => id === receiptReadId && state.inApp && state.operatorName === reader;
       const fill = result => {
-        if (result.date && dateInput.value === previous.date) {
-          dateInput.value = result.date;
-          syncDateShift();
+        if (result.date && txDateInput.value === previous.date) {
+          setReceiptField(txDateInput, result.date);
         }
-        if (result.amount && amountInput.value === previous.amount) {
-          amountInput.value = result.amount;
-          amountInput.dispatchEvent(new Event("input", { bubbles: true }));
+        if (result.amount && receiptAmountInput.value === previous.amount) {
+          setReceiptField(receiptAmountInput, result.amount);
         }
       };
       const report = result => {
-        if (!noteInput.value.trim()) {
+        if (!receiptNoteInput.value.trim()) {
           const names = [...new Set(result.items || [])].join("、");
-          noteInput.value = [result.merchant, names].filter(Boolean).join("｜").slice(0, 200);
+          const note = [result.merchant, names].filter(Boolean).join("｜").slice(0, 200);
+          if (note) setReceiptField(receiptNoteInput, note);
         }
         const missing = [!result.date && "日期", !result.amount && "金額"].filter(Boolean);
         receiptStatus.textContent = missing.length ? "請核對。未辨識：" + missing.join("、") + "。"
@@ -4109,7 +4128,7 @@
         if (!current()) return;
         if (qr) {
           fill(qr);
-          if (noteInput.value.trim()) { report(qr); return; }
+          if (receiptNoteInput.value.trim()) { report(qr); return; }
           receiptStatus.textContent = "已讀到發票日期和金額，正在辨識店名或品名…";
         }
         worker = receiptWorker;
@@ -4283,6 +4302,7 @@
         document.getElementById("tx-note").value = "";
         unclaimedInput.checked = again && unclaimed;
         const nextPhoto = state.activeTab === "add" && receiptQueue.length > 0;
+        if (again && !nextPhoto) receiptAutofill.delete(txDateInput);
         resetReceiptCapture(nextPhoto);
         const [y, m] = date.split("-").map(Number);
         state.currentYear = y;
